@@ -33,6 +33,7 @@ flowchart LR
   - fixed 10 bps per side on turnover (`eval.yaml: fees_bps`)
   - median implementation shortfall (Frazzini, Israel & Moskowitz, 2018)
   - sensitivity bounds: Lesmond et al. (1999), Bikker et al. (2004)
+  - no-trade band (planned): skip a rebalance when the total weight change is below a threshold; all models
 - universe exits
   - quarter boundary: drop below top-50 rank → forced sale to cash at close (costed)
   - delisting: forced liquidation to cash at last available price (costed); a member day with `close.isna()` in the panel = delisted
@@ -105,5 +106,5 @@ flowchart LR
 ## rl
 
 - the thesis model; training machinery in `models/rl/` (env, model, ppo) per `docs/methodology.md`
-- rebalances daily (native cadence; benchmarks monthly)
+- rebalances daily (native cadence; benchmarks monthly): monthly steps leave ~200 training decisions, too few for PPO; costs enter the reward
 - `models/rl/policy.py` adapts the trained policy to the same weight-provider interface → the shared engine treats it identically to benchmarks

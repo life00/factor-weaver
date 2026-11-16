@@ -581,8 +581,8 @@ def test_build_behavioral_broadcasts_permid_to_each_ric(tmp_path):
         for ric in ("GOOG.OQ", "GOOGL.OQ")
     )
     pd.testing.assert_frame_equal(goog, googl)
-    # windows ending 02-07..02-10 hold a buzz day; attention needs 63 days of history
-    assert goog["date"].tolist() == list(_days("2022-02-07", 4))
+    # the first full 28-day sentiment window ends 02-28; attention needs 63 days of history
+    assert goog["date"].tolist() == [pd.Timestamp("2022-02-28")]
     assert goog["sentiment"].iloc[0] == pytest.approx((3 * 0.2 - 4 * 0.1) / 7)
     assert goog["attention"].isna().all()
 
@@ -607,11 +607,11 @@ def test_build_behavioral_clips_to_configured_window(tmp_path):
     )
 
     out = _build(tmp_path, assets_path, raw_dir, "1998-02-01", "1998-03-01")
-    assert out["date"].iloc[0] == pd.Timestamp("1998-02-07")  # first full week after start
+    assert out["date"].iloc[0] == pd.Timestamp("1998-02-28")  # first full 28-day window
     assert out["sentiment"].iloc[0] == pytest.approx(0.5)  # the January row stays out
 
 
-def test_build_behavioral_sentiment_pools_buzz_weighted_week(tmp_path):
+def test_build_behavioral_sentiment_pools_buzz_weighted_window(tmp_path):
     assets_path = _assets(tmp_path)
     raw_dir = tmp_path / "mp"
     raw_dir.mkdir()
@@ -623,8 +623,8 @@ def test_build_behavioral_sentiment_pools_buzz_weighted_week(tmp_path):
     out = _build(tmp_path, assets_path, raw_dir, "2022-01-01", "2022-02-01")
     got = out.set_index("date")["sentiment"]
     # buzz without polar references counts as net 0: (2·0.5 + 2·0) / 4
-    assert got[pd.Timestamp("2022-01-07")] == pytest.approx(0.25)
-    assert pd.Timestamp("2022-01-16") not in got.index  # a week of zero buzz: undefined
+    assert got[pd.Timestamp("2022-01-28")] == pytest.approx(0.25)
+    assert pd.Timestamp("2022-01-30") not in got.index  # 28 days of zero buzz: undefined
 
 
 def test_build_behavioral_attention_against_prior_eight_week_median(tmp_path):

@@ -85,8 +85,9 @@ t-statistics from Lewellen (2015) Table 2 (stocks above the NYSE median, 15-vari
   - data: LSEG volume, shares outstanding
   - sources: [gu-2020-empirical-asset-pricing-ml], [medhat-2022-short-term-momentum]
 - 9 News sentiment — sentiment
-  - $\dfrac{\sum_{k=0}^{6} b_{d-k} \, s_{d-k}}{\sum_{k=0}^{6} b_{d-k}}$ = net positive over total references in the 7 days ending $d$; missing if no buzz in the window
-  - weekly window: weekly sentiment predicts returns for 13 weeks, daily for 1–2 days; biweekly and monthly aggregation work too (robustness) [heston-2017-news-vs-sentiment]
+  - $\dfrac{\sum_{k=0}^{27} b_{d-k} \, s_{d-k}}{\sum_{k=0}^{27} b_{d-k}}$ = net positive over total references in the 28 days ending $d$; missing if no buzz in the window
+  - 4-week window, matching the monthly rebalance: the aggregation window sets the horizon (daily predicts 1–2 days, weekly 13 weeks), and "similar results with biweekly and monthly aggregation" (footnote 7; robustness note, not a table) [heston-2017-news-vs-sentiment]; negative words over days −30 to −3 predict earnings [tetlock-2008-more-than-words]
+  - four full weeks: every weekday counts equally (weekend news volume is lower)
   - pooled ratio: all references in the window form one composite, as all stories of a firm-day in [tetlock-2008-more-than-words]; MarketPsych has no article counts for the per-article mean of [heston-2017-news-vs-sentiment]
   - Tetlock's prior-year standardization appears pooled across firms (his footnote 3), i.e. the same affine map for every firm on a date, which the cross-sectional rank absorbs
   - data: MarketPsych daily `sentiment` $s_d$ (net positive references / buzz, in $[-1, 1]$) and `buzz` $b_d$, news + social
@@ -98,6 +99,7 @@ t-statistics from Lewellen (2015) Table 2 (stocks above the NYSE median, 15-vari
   - data: MarketPsych daily `buzz` $b_d$ (count of news + social references)
   - sources: [da-2011-in-search-of-attention], [heston-2017-news-vs-sentiment]
   - effects are concentrated in smaller stocks; expect little in the top 50
+  - weekly horizon: pressure in weeks 1–2, gone by week 3; monthly models are not expected to benefit; no source tests a monthly version, so the window stays weekly
 - 11 Asset growth — investment
   - $A_q / A_{q-4} - 1$, $A$ = total assets `TR.F.TotAssets`
   - sources: [fama-2015-five-factor], [gu-2020-empirical-asset-pricing-ml]

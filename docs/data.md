@@ -20,7 +20,7 @@
 - alignment
   - fundamentals: one row per stock-quarter at `max(source_date, original_announcement_date)`, else 60 days after period end capped before the next period; TTM flows, latest-quarter stocks, as-reported (no look-ahead)
   - technical: daily rows from adjusted prices, market cap, and quarterly shares
-  - behavioral: daily calendar rows; 7-day sentiment and abnormal buzz from MarketPsych day $d$ (24 h to 15:30 ET), usable at the close of $d$
+  - behavioral: daily calendar rows; 28-day sentiment and 7-day abnormal buzz from MarketPsych day $d$ (24 h to 15:30 ET), usable at the close of $d$
   - panel (`align` → `data/interim/panel.parquet`)
     - calendar: `^SP500TR` dates = exchange trading days (index published only when the exchange is open), applied in `build prices`: drops 6 off-calendar LSEG rows (AMGN, CELG 2003 weekends; 1994 holidays), so technicals, the panel and model look-backs share one calendar
     - rows: every member of the quarter-end $q$ snapshot on every trading day after $q$ up to the next quarter-end; NaN kept (401 mid-quarter delisting-tail days have no price)

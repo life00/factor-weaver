@@ -7,8 +7,9 @@ while start/end may be mid-month.
 
 Per PermID on every calendar day d (MarketPsych publishes on weekends), with b = buzz
 (0 on a day without a row) and s = sentiment (0 when buzz > 0 but no polar references):
-- sentiment = Σ b·s / Σ b over the 7 days ending d [tetlock-2008-more-than-words,
-  heston-2017-news-vs-sentiment]; NaN when that buzz is 0
+- sentiment = Σ b·s / Σ b over the 28 days ending d [tetlock-2008-more-than-words,
+  heston-2017-news-vs-sentiment]; NaN when that buzz is 0. Four full weeks match the
+  monthly rebalance and count every weekday equally.
 - attention = log(1 + B_d) − log(1 + median(B_{d-7}, …, B_{d-56})), B_d = Σ b over the
   7 days ending d [da-2011-in-search-of-attention]
 Full windows only. Both are NaN without any vendor row in the 63 days the attention
@@ -28,8 +29,9 @@ from factor_weaver.data import store
 
 log = logging.getLogger(__name__)
 
-WEEK = 7  # days
+WEEK = 7  # days, attention unit [da-2011-in-search-of-attention]
 WEEKS = 8  # prior weeks in the attention median
+SENTIMENT_DAYS = 28  # ≈ monthly rebalance; monthly aggregation [heston-2017-news-vs-sentiment] fn 7
 FEATURES = ["sentiment", "attention"]
 OUT_COLS = ["date", "ric", "permid", *FEATURES]
 
@@ -42,14 +44,15 @@ def _features(g: pd.DataFrame, days: pd.DatetimeIndex) -> pd.DataFrame:
     b = buzz.fillna(0.0)
     s = cast(pd.Series, g["sentiment"]).where(b > 0).fillna(0.0)
     week = cast(pd.Series, b.rolling(WEEK, min_periods=WEEK).sum())
-    net = (b * s).rolling(WEEK, min_periods=WEEK).sum()
+    window = b.rolling(SENTIMENT_DAYS, min_periods=SENTIMENT_DAYS).sum()
+    net = (b * s).rolling(SENTIMENT_DAYS, min_periods=SENTIMENT_DAYS).sum()
     prior = pd.concat([week.shift(WEEK * k) for k in range(1, WEEKS + 1)], axis=1)
     covered = seen.rolling(WEEK * (WEEKS + 1), min_periods=1).sum() > 0
     attention = np.log1p(week) - np.log1p(prior.median(axis=1, skipna=False))
     return pd.DataFrame(
         {
             "date": days,
-            "sentiment": (net / week).where((week > 0) & covered),
+            "sentiment": (net / window).where((window > 0) & covered),
             "attention": pd.Series(attention, index=days).where(covered),
         }
     )

@@ -17,7 +17,8 @@
   - [x] what to do with companies which stop existing mid-quarter?
   - [ ] perform data check and cleanup (if necessary): missing values, errors (outliers)
   - [ ] exploratory data analysis: basic descriptive statistics, correlation, and standardization of variables
-  - [ ] technical + fundamental features: reduce frequency
+  - [x] technical + fundamental features: consider reducing frequency
+    - kept daily: windows already monthly-scale (Lewellen, GKX, Medhat); sentiment window 7 → 28 days
   - [x] train/test split: research the literature on optimal split strategy
 - workflow
   - [x] refactor cli workflow logic to be more consistent (fetch/build split, manifest + caching)
@@ -27,8 +28,9 @@
 - models + eval
   - [ ] specify a common objective function: maximize sharpe
   - [ ] shared engine + simple (1/N, index buy-and-hold) + mean_variance + optimize + workflow/MLflow + tests
+    - do not rebalance if changes are too small (no-trade band, all models)
   - [ ] ml_forecast (GKX GBRT) + black_litterman (Kolm et al. BLB)
   - [ ] models/rl/ env, model, ppo, policy adapter
   - [ ] define evaluation with a proper statistical test
 - admin
-  - [x] schedule a consultation
+  - [ ] write a progress report: **deadline: November 22**
