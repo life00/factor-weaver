@@ -112,7 +112,8 @@ t-statistics from Lewellen (2015) Table 2 (stocks above the NYSE median, 15-vari
 ## Normalization
 
 - one scheme for all models: per date, across that date's top-50 members
-- rank each feature, map to $[-1, 1]$: $2 \cdot (\operatorname{rank} - 1) / (N - 1) - 1$, ties averaged [gu-2020-empirical-asset-pricing-ml]
+- rank each feature, map to $[-1, 1]$: $2 \cdot (\operatorname{rank} - 1) / (N - 1) - 1$, ties averaged [kelly-2019-characteristics-are-covariances], [freyberger-2020-dissecting-characteristics]
+  - the sources rank cross-sectionally per period and map to $[-0.5, 0.5]$ and $[0, 1]$; the rescaling to $[-1, 1]$ and the tie rule are project choices
   - robust to outliers and skew (buzz, turnover, volatility) without winsorizing
   - removes common trends: media volume growth, the falling primary-exchange volume share, volatility regimes
   - scale-free across features; bounded input for the RL network

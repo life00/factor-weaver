@@ -19,7 +19,8 @@ trading day of its quarter, missing values kept as NaN.
   <align.fundamental_max_age_days>; fund_date: days since its availability date
 
 clean → <clean.out>: each feature ranked per date across that date's tradable members
-and mapped to [-1, 1] (ties averaged), missing → 0, the cross-sectional median
+and mapped to [-1, 1] (ties averaged) [kelly-2019-characteristics-are-covariances,
+freyberger-2020-dissecting-characteristics], missing → 0, the cross-sectional median
 [gu-2020-empirical-asset-pricing-ml]. A member without a close (delisted mid-quarter)
 is not tradable: left out of the ranks, all its ranked features 0. fund_date (raw days,
 NaN = no report in force), close, ret and the market columns pass through untouched;

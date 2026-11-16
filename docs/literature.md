@@ -70,6 +70,10 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
   - pre-computed sentiment scores fed as RL state features
     - Kirtac & Germano (2024): pre-computed OPT sentiment scores achieve Sharpe 3.05, outperforming dictionary methods (1.23); validates the pre-compute approach
     - Mantshimuli (2025): FinBERT scores pre-computed and fed into DDPG DRL state space; confirms the offline-scores-to-RL pipeline beats all benchmarks
+- feature normalization
+  - cross-sectional rank transformation (`clean` step; see `docs/features.md`)
+    - Kelly, Pruitt & Su (2019): ranks each characteristic across stocks every month and maps it to [−0.5, 0.5] for its insensitivity to outliers; results qualitatively unchanged without the transformation; source for the per-date rank normalization of the stock features
+    - Freyberger, Neuhierl & Weber (2020): rank-transforms each characteristic across stocks every month to the unit interval; insensitive to outliers and based on relative rather than absolute values, as in portfolio sorts; source for the per-date rank normalization of the stock features
 - model architecture
   - encoder
     - Xue & Ye (2025): cross-stock transformer attention to capture inter-asset correlations; attention mechanism provides built-in interpretability
@@ -108,6 +112,7 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
 - Dong, Z., Fan, X., & Peng, Z. (2024). FNSPID: A Comprehensive Financial News Dataset in Time Series. _arXiv:2402.06698_. <https://arxiv.org/abs/2402.06698>
 - Espiga-Fernández, F., García-Sánchez, Á., & Ordieres-Meré, J. (2024). A systematic approach to portfolio optimization: A comparative study of reinforcement learning agents, market signals, and investment horizons. _Algorithms_, _17_(12), 570. <https://doi.org/10.3390/a17120570>
 - Frazzini, A., Israel, R., & Moskowitz, T. J. (2018). Trading Costs. _SSRN_. <https://papers.ssrn.com/sol3/papers.cfm?abstract_id=3229719>
+- Freyberger, J., Neuhierl, A., & Weber, M. (2020). Dissecting Characteristics Nonparametrically. _The Review of Financial Studies_, _33_(5), 2326-2377. <https://doi.org/10.1093/rfs/hhz123>
 - González-Cortés, D., Onieva, E., Pastor, I., Trinchera, L., & Wu, J. (2024). Portfolio construction using explainable reinforcement learning. _Expert Systems_, _41_(11), e13667. <https://doi.org/10.1111/exsy.13667>
 - Gu, S., Kelly, B., & Xiu, D. (2020). Empirical Asset Pricing via Machine Learning. _The Review of Financial Studies_, _33_(5), 2223-2273. <https://doi.org/10.1093/rfs/hhaa009>
 - Gunjan, A., & Bhattacharyya, S. (2022). A brief review of portfolio optimization techniques. _Artificial Intelligence Review_, _56_(5), 3847-3886. <https://doi.org/10.1007/s10462-022-10273-7>
@@ -115,6 +120,7 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
 - He, G., & Litterman, R. (2002). The Intuition Behind Black-Litterman Model Portfolios. _SSRN_. <https://consensus.app/papers/details/4719e06784f95085930da2f2e115adb3/>
 - Heston, S. L., & Sinha, N. R. (2017). News vs. Sentiment: Predicting Stock Returns from News Stories. _Financial Analysts Journal_, _73_(3), 67-83. <https://doi.org/10.2469/faj.v73.n3.3>
 - Jo, Y.-S., et al. (2026). Rethinking Variable Importance in Machine Learning: An Economic Perspective on Empirical Asset Pricing. _Financial Analysts Journal_. <https://consensus.app/papers/details/54b526c659a559cf8f981cd4bf0d38f6/>
+- Kelly, B. T., Pruitt, S., & Su, Y. (2019). Characteristics are covariances: A unified model of risk and return. _Journal of Financial Economics_, _134_(3), 501-524. <https://doi.org/10.1016/j.jfineco.2019.05.001>
 - Kirtac, K., & Germano, G. (2024). Sentiment trading with large language models. _Finance Research Letters_, _62_, 105227. <https://doi.org/10.1016/j.frl.2024.105227>
 - Kirtac, K., & Germano, G. (2025). Large language models in finance: what is financial sentiment? _arXiv:2503.03612_. <https://doi.org/10.48550/arXiv.2503.03612>
 - Kolm, P. N., & Ritter, G. (2021). Factor Investing with Black-Litterman-Bayes: Incorporating Factor Views and Priors in Portfolio Construction. _The Journal of Portfolio Management_, _47_(2), 113-126. <https://www.pm-research.com/content/iijpormgmt/47/2/113>
