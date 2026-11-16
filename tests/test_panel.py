@@ -9,7 +9,7 @@ import pytest
 
 from factor_weaver.data.build.behavioral import FEATURES as BEHAVIORAL_FEATURES
 from factor_weaver.data.build.fundamental import FUNDAMENTAL_FEATURES
-from factor_weaver.data.build.panel import FEATURES, align_panel, clean_panel
+from factor_weaver.data.build.panel import FEATURES, RANKED, align_panel, clean_panel
 from factor_weaver.data.build.technical import TECHNICAL_FEATURES
 
 CAL = pd.bdate_range("2020-03-31", "2020-09-30")  # stand-in exchange calendar
@@ -152,7 +152,6 @@ def test_clean_ranks_tradable_members_and_leaves_prices(tmp_path: Path) -> None:
     out = pd.read_parquet(cfg["clean"]["out"])
     assert out["momentum"].tolist() == [-1.0, 0.5, 0.5, 0.0, 0.0, 0.0]  # ties, NaN, n == 1
     assert out["size"].tolist() == [0.0, 1.0, -1.0, 0.0, 0.0, 0.0]  # D masked
-    assert out["fund_date"].tolist() == [1.0, 0.0, -1.0, 0.0, 0.0, 0.0]
-    assert not out[FEATURES].isna().any().any()
-    keep = ["date", "ric", "close", "ret", "rf", "mkt_ret", "vix"]
+    assert not out[RANKED].isna().any().any()
+    keep = ["date", "ric", "close", "ret", "rf", "mkt_ret", "vix", "fund_date"]  # raw
     pd.testing.assert_frame_equal(out[keep], df[keep])

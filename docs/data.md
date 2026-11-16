@@ -29,7 +29,7 @@
     - technical, behavioral: value of day $d$
     - fundamentals: from the trading day after the availability date (after-close filings), NaN after 365 days (several missed filings)
     - `fund_date`: days since the availability date of the report in force
-  - normalization (`clean` → `data/processed/panel.parquet`): features ranked per date to [-1, 1] over tradable members, NaN → 0 (`docs/features.md`); delisting tails (no `close`) masked: unranked, features 0; `close`/`ret` untouched
+  - normalization (`clean` → `data/processed/panel.parquet`): features ranked per date to [-1, 1] over tradable members, NaN → 0 (`docs/features.md`); delisting tails (no `close`) masked: unranked, features 0; `fund_date` (raw days, NaN kept), `close`/`ret` untouched
 
 ## Flow
 

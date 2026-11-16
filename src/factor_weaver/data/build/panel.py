@@ -20,9 +20,10 @@ trading day of its quarter, missing values kept as NaN.
 
 clean → <clean.out>: each feature ranked per date across that date's tradable members
 and mapped to [-1, 1] (ties averaged), missing → 0, the cross-sectional median
-[gu-2020-empirical-asset-pricing-ml]. A member without a close (delisted mid-quarter) is
-not tradable: left out of the ranks, all its features 0. close, ret and the market
-columns pass through untouched; the engine reads close.isna() as delisted.
+[gu-2020-empirical-asset-pricing-ml]. A member without a close (delisted mid-quarter)
+is not tradable: left out of the ranks, all its ranked features 0. fund_date (raw days,
+NaN = no report in force), close, ret and the market columns pass through untouched;
+the engine reads close.isna() as delisted.
 """
 
 import logging
@@ -43,6 +44,7 @@ log = logging.getLogger(__name__)
 RF_SYMBOL, VIX_SYMBOL = "^IRX", "^VIX"
 MARKET = ["rf", "mkt_ret", "vix"]
 FEATURES = [*TECHNICAL_FEATURES, *FUNDAMENTAL_FEATURES, "fund_date", *BEHAVIORAL_FEATURES]
+RANKED = [f for f in FEATURES if f != "fund_date"]
 COLS = ["date", "ric", "permid", "close", "ret", *MARKET, *FEATURES]
 
 
@@ -137,16 +139,17 @@ def align_panel(cfg: dict[str, Any]) -> None:
 def clean_panel(cfg: dict[str, Any]) -> None:
     """Write <clean.out>: <align.out> with features ranked to [-1, 1] per date, NaN → 0.
 
-    Rows without a close (delisting tails) are masked: unranked, features 0.
+    fund_date stays raw. Rows without a close (delisting tails) are masked: unranked,
+    ranked features 0.
     Reads: <align.out>
     """
     df = _read(cfg["align"]["out"])
-    df.loc[df["close"].isna(), FEATURES] = np.nan  # delisted: not in the cross-section
-    for f in FEATURES:
+    df.loc[df["close"].isna(), RANKED] = np.nan  # delisted: not in the cross-section
+    for f in RANKED:
         by_date = df.groupby("date")[f]
         rank = cast(pd.Series, by_date.rank(method="average"))
         n = cast(pd.Series, by_date.transform("count"))
         df[f] = (rank - 1).div(n - 1).mul(2).sub(1).fillna(0.0)  # n == 1 → 0/0 → 0
     path = Path(cfg["clean"]["out"])
     store.write_parquet(df, path)
-    log.info("wrote %s (%d rows, %d features ranked)", path, len(df), len(FEATURES))
+    log.info("wrote %s (%d rows, %d features ranked)", path, len(df), len(RANKED))
