@@ -19,7 +19,6 @@ from factor_weaver.data.build import (
     behavioral,
     fundamental,
     panel,
-    split,
     technical,
     universe,
 )
@@ -184,13 +183,6 @@ STEPS: tuple[Step, ...] = (
         "build",
         ins=("align.out",),
         outs=("clean.out",),
-    ),
-    Step(
-        "split",
-        split.split_dataset,
-        "build",
-        ins=("clean.out",),
-        outs=("split.train_out", "split.test_out"),
     ),
 )
 

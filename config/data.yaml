@@ -69,7 +69,3 @@ align:
 
 clean:
   out: data/processed/panel.parquet
-
-split:
-  train_out: data/processed/train.parquet
-  test_out: data/processed/test.parquet

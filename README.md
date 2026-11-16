@@ -18,7 +18,7 @@ flowchart LR
 
 - Implemented: data pipeline through the technical, fundamental, and behavioral feature builds (LSEG universe/prices/fundamentals, Yahoo index/yield series, MarketPsych); config, CLI and workflows (`data`, `report`); tests.
 - Implemented: `align` and `clean` panel builds.
-- Stubbed: `split` build; all models; shared backtest engine; `train` and `eval`.
+- Stubbed: all models; shared backtest engine; `train` and `eval`.
 
 ## Tech stack
 

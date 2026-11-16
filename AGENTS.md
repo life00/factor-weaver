@@ -1,6 +1,6 @@
 # Factor Weaver — Agent Guide
 
-**Status: data pipeline implemented through the technical, fundamental, and behavioral feature builds** (LSEG retrieval, top-50 universe, LSEG prices/fundamentals, Yahoo index/yield series, MarketPsych); `align`/`clean` build the member-day panel; `split` is a stub. Models, shared engine, and `train`/`eval` workflows are stubbed per `PLAN.md`.
+**Status: data pipeline implemented through the technical, fundamental, and behavioral feature builds** (LSEG retrieval, top-50 universe, LSEG prices/fundamentals, Yahoo index/yield series, MarketPsych); `align`/`clean` build the member-day panel. Walk-forward evaluation folds are configured (`eval.yaml`) but not implemented. Models, shared engine, and `train`/`eval` workflows are stubbed per `PLAN.md`.
 
 ## Project
 
@@ -20,7 +20,7 @@ src/factor_weaver/
 │   ├── pipeline.py   #   step manifest (Step: phase, ins, outs) + dependency-aware runner
 │   ├── store.py      #   shared parquet read/write + cache paths
 │   ├── fetch/        #   external I/O only, one module per source: lseg, yahoo, marketpsych (writes data/raw/)
-│   └── build/        #   derived data only: universe, prices, technical, fundamental, behavioral, panel (align + clean), split
+│   └── build/        #   derived data only: universe, prices, technical, fundamental, behavioral, panel (align + clean)
 ├── models/           # MODULE 2: weight-producing models: simple, optimize, mean_variance, black_litterman, ml_forecast, rl/ (env, model, ppo, policy)
 └── eval/             # MODULE 3: backtest (shared engine + metrics)
 

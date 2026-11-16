@@ -27,6 +27,8 @@ flowchart LR
 
 - granularity
   - daily steps for every model; rebalance frequency is a model property (config; benchmarks monthly = GKX horizon, RL daily)
+- window
+  - every model is evaluated on the same walk-forward test years 2013–2025 (`eval.yaml: window`, `walk_forward`; `docs/methodology.md`)
 - costs
   - fixed 10 bps per side on turnover (`eval.yaml: fees_bps`)
   - median implementation shortfall (Frazzini, Israel & Moskowitz, 2018)
@@ -92,7 +94,7 @@ flowchart LR
 - method
   - monthly horizon; target = next-month excess return
   - GKX cross-sectional rank standardization of characteristics each month
-  - sklearn GradientBoostingRegressor (max_depth=L, learning_rate=ν, n_estimators=B per Table A.5), tuned on a temporally ordered validation split
+  - sklearn GradientBoostingRegressor (max_depth=L, learning_rate=ν, n_estimators=B per Table A.5), tuned on the walk-forward validation window
   - annual refit (GKX cadence), monthly predictions
   - predicted returns → shared `optimize.tangency`
   - training rows strictly < t (no look-ahead; report-date-anchored panel)

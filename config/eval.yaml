@@ -2,9 +2,13 @@
 fees_bps: 10 # per-side turnover cost; median implementation shortfall (Frazzini-Israel-Moskowitz)
 rebalance_default: M # default frequency; per-model overrides in models.yaml
 rf_symbol: ^IRX # 13-week T-bill annualized yield (NOT a price) -> daily cash return
-window: # evaluation window — from the train/test split once defined
-  start: null
-  end: null
+window: # out-of-sample test window: the walk-forward test years stitched together
+  start: "2013-01-01"
+  end: "2026-01-01" # exclusive, matches universe.end
+walk_forward: # [gu-2020-empirical-asset-pricing-ml] Sec. 2.1; used by the shared engine (not yet implemented)
+  train_start: "1998-01-01" # expanding training window
+  valid_years: 3 # rolling validation window right before each test year
+  refit: Y # one fold per test year
 mlflow:
   experiment: factor-weaver-eval
   tracking_uri: sqlite:///experiments/mlflow.db

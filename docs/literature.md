@@ -87,7 +87,7 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
     - S&P500
     - DeMiguel et al. (2009): 1/N as the hardest baseline
     - Espiga-Fernández et al. (2024): benchmarks DQN, DDPG, PPO, SAC across multiple market signals; provides comparison methodology
-    - Gu et al. (2020): GBRT return forecasting replicated for the ML benchmark (with Ma et al. 2021 forecast→MV portfolio step)
+    - Gu et al. (2020): GBRT return forecasting replicated for the ML benchmark (with Ma et al. 2021 forecast→MV portfolio step); its recursive scheme (expanding training, rolling validation, yearly refit, untouched test years) is the walk-forward evaluation for all models
     - Kolm & Ritter (2021): BLB replicated for the econometric benchmark
     - Jo et al. (2026): ML predictability inflated by microcaps; large-cap top-50 universe keeps the comparison conservative
     - Drobetz et al. (2020): long-only ML portfolios remain profitable after transaction costs

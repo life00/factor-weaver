@@ -60,7 +60,6 @@ flowchart LR
   interim <--> align["build: align<br/>member-day grid"]
   interim --> clean["build: clean<br/>rank · fill"]
   clean --> processed[("data/processed/")]
-  processed <--> split["build: split (stub)"]
 ```
 
 Bidirectional arrows mark builds that both read and write the same store. Fetch steps are existence-cached (whole outputs or per-item caches); build steps rerun on each invocation. Selected steps pull missing producers, then run in manifest order; `factor-weaver data --list` shows status, `--refresh` refetches raw data (see `docs/architecture.md`).

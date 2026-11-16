@@ -58,6 +58,19 @@
   - financial
     - return, sharpe, sortino
     - train and test periods
+- walk-forward evaluation (recursive scheme of [gu-2020-empirical-asset-pricing-ml], Section 2.1)
+  - one fold per test year 2013–2025, refit yearly
+    - training: expanding window from 1998-01-01
+    - validation: the 3 years before the test year, rolled forward; checkpoint selection and hyperparameters
+    - test: the year itself; never used for estimation or tuning
+  - first fold: train 1998–2009, validate 2010–2012, test 2013; last fold: train 1998–2021, validate 2022–2024, test 2025
+  - test years stitched into one 2013–2025 out-of-sample record, identical for all models (`eval.yaml: window`, `walk_forward`)
+  - why
+    - expanding: RL needs as much history as possible (~7,000 daily steps in total)
+    - the first training window covers the dot-com bust and the 2008 crisis; the test years still contain 2018 Q4, COVID 2020 and the 2022 bear market
+    - validation and test windows avoid the sparse 1998–2002 feature coverage
+  - no look-ahead: the panel is point-in-time (availability-dated fundamentals, per-date ranks), so folds are date slices; a training target or reward must fall inside its own segment
+  - implemented with the shared training/backtest engine
 - benchmarks (see `docs/models.md`)
   - all models evaluated through one shared backtest engine: identical costs, dynamic universe, and accounting
   - standard: mean-variance (max-Sharpe tangency), 1/N, S&P500 buy and hold

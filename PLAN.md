@@ -94,6 +94,11 @@ panel path, MLflow) + `config/models.yaml` (per-model params).
      target weights over current members, Σw = 1, long-only; cost =
      `fees_bps`/1e4 × Σ|w_target − w_drift| over risky assets + cash
 - weights drift with prices between rebalances
+- walk-forward folds (`eval.yaml: window`, `walk_forward`;
+  [gu-2020-empirical-asset-pricing-ml]): one fold per test year 2013–2025,
+  expanding training from 1998, 3-year rolling validation, yearly refit; test
+  years stitched into one out-of-sample record shared by all models
+  (`docs/methodology.md`)
 - any exit (rank drop, delisting) is a forced liquidation to cash at last
   available price; cash is engine-only (models cannot choose it)
 - metrics: CAGR, annualized volatility, Sharpe, Sortino, max drawdown,
@@ -129,8 +134,8 @@ Replicates the GKX forecasting methodology on our panel characteristics:
 - features = panel characteristics (technical, fundamental, behavioral
   composites); GKX cross-sectional rank standardization each month
 - GBRT = `sklearn.GradientBoostingRegressor` (depth L, shrinkage ν, trees B)
-  per GKX Algorithm 4/Internet Appendix Table A.5, tuned on a temporally
-  ordered validation split; annual refit, monthly predictions
+  per GKX Algorithm 4/Internet Appendix Table A.5, tuned on the walk-forward
+  validation window; annual refit, monthly predictions
 - predicted returns → shared tangency optimizer (Ma et al. forecast→MV
   pipeline, evaluated net of transaction fees)
 - no look-ahead: training rows strictly < t (report-date-anchored panel)

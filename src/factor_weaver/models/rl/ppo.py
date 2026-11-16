@@ -7,9 +7,10 @@ log = logging.getLogger(__name__)
 
 
 def train(cfg: dict[str, Any], args: Any) -> None:
-    """Train the RL policy on the train split (PLAN.md Phase 3).
+    """Train one RL policy per walk-forward fold (PLAN.md Phase 3).
 
-    Reads: train split (`split.train_out`), env params (`config/eval.yaml`)
+    Reads: panel, fold bounds and env params (`config/eval.yaml: walk_forward`);
+    the fold's validation window selects the checkpoint
     Writes: checkpoint artifact to the shared MLflow experiment
     """
     log.warning("RL training not yet implemented (PLAN.md Phase 3)")
