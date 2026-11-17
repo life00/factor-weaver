@@ -37,3 +37,4 @@
   - issues for consultation
     - [ ] GBRT are overfit on market-wide features and ignore stock-level features
     - [ ] GBRT excessive trading
+    - [ ] why is GBRT worse than mean variance even without fees?
