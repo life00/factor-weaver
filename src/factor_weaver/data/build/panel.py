@@ -1,10 +1,12 @@
-"""Member-day panel: align the feature builds on one calendar, then normalize them.
+"""Stock-day panel: align the feature builds on one calendar, then normalize them.
 
-align → <align.out>: one row per (trading day, universe member), every member on every
-trading day of its quarter, missing values kept as NaN.
+align → <align.out>: one row per (trading day, universe stock) on which the stock is a
+member or has a price, missing values kept as NaN.
 - calendar: the <CALENDAR_SYMBOL> index dates, i.e. exchange trading days (prices are
   already on it, see build/prices.py)
-- membership: the snapshot at quarter-end q (ranked on q's market cap) holds on the
+- rows: every stock that is ever a member, on every trading day it has a price (its return
+  history before and after membership), plus the member days without a price
+- member: the snapshot at quarter-end q (ranked on q's market cap) holds on the
   trading days after q up to and including the next quarter-end
 - close, ret: adjusted close and its total return over the previous trading day, from
   <prices.out>; NaN on member days without a price (delisting tails)
@@ -22,9 +24,11 @@ clean → <clean.out>: each feature ranked per date across that date's tradable 
 and mapped to [-1, 1] (ties averaged) [kelly-2019-characteristics-are-covariances,
 freyberger-2020-dissecting-characteristics], missing → 0, the cross-sectional median
 [gu-2020-empirical-asset-pricing-ml]. A member without a close (delisted mid-quarter)
-is not tradable: left out of the ranks, all its ranked features 0. fund_date (raw days,
+is not tradable: left out of the ranks, all its ranked features 0. Non-member rows are
+history only: their ranked features, ret_n and fund_date_n are NaN. fund_date (raw days,
 NaN = no report in force), close, ret and the market columns pass through untouched;
-the engine reads close.isna() as delisted. Model inputs beside them, all in [-1, 1]:
+the engine reads a member day with close.isna() as delisted. Model inputs beside them,
+all in [-1, 1] on member rows:
 - ret_n: ret ranked the same way, missing → 0
 - fund_date_n: fund_date ranked the same way (1 = stalest), missing → 1 (no report in
   force is staler than any report)
@@ -54,7 +58,7 @@ RF_SYMBOL, VIX_SYMBOL = "^IRX", "^VIX"
 MARKET = ["rf", "mkt_ret", "vix"]
 FEATURES = [*TECHNICAL_FEATURES, *FUNDAMENTAL_FEATURES, "fund_date", *BEHAVIORAL_FEATURES]
 RANKED = [f for f in FEATURES if f != "fund_date"]
-COLS = ["date", "ric", "permid", "close", "ret", *MARKET, *FEATURES]
+COLS = ["date", "ric", "permid", "member", "close", "ret", *MARKET, *FEATURES]
 WINSOR = [0.01, 0.99]  # [lewellen-2015-cross-section-expected-returns]
 
 
@@ -86,7 +90,7 @@ def _market(cfg: dict[str, Any]) -> pd.DataFrame:
 
 
 def align_panel(cfg: dict[str, Any]) -> None:
-    """Write <align.out> (columns: date, ric, permid, close, ret, rf, mkt_ret, vix, *features).
+    """Write <align.out> (date, ric, permid, member, close, ret, rf, mkt_ret, vix, *features).
 
     Reads: <universe.universe_out>, <prices.out>, <extra_prices.out>,
            <technical.out>, <fundamental.out>, <behavioral.out>
@@ -109,10 +113,18 @@ def align_panel(cfg: dict[str, Any]) -> None:
         right_on="quarter_end",
         allow_exact_matches=False,
     ).dropna(subset=["quarter_end"])
-    grid = days.merge(universe, on="quarter_end").drop(columns="quarter_end")
+    members = days.merge(universe, on="quarter_end").drop(columns="quarter_end")
 
     px = _read(cfg["prices"]["out"], ["date", "ric", "close", "ret"])
     px[["close", "ret"]] = px[["close", "ret"]].astype("float64")
+    # history rows: every member stock on every member-calendar day it has a price
+    permid = members.drop_duplicates("ric").set_index("ric")["permid"]
+    priced = px.loc[px["date"].isin(days["date"]) & px["ric"].isin(members["ric"]), ["date", "ric"]]
+    grid = priced.merge(
+        members[["date", "ric"]].assign(member=True), on=["date", "ric"], how="outer"
+    )
+    grid["member"] = grid["member"].notna()
+    grid["permid"] = grid["ric"].map(permid)
     tech = _read(cfg["technical"]["out"], ["date", "ric", *TECHNICAL_FEATURES])
     beh = _read(cfg["behavioral"]["out"], ["date", "ric", *BEHAVIORAL_FEATURES])
     panel = grid
@@ -134,41 +146,48 @@ def align_panel(cfg: dict[str, Any]) -> None:
 
     panel = panel.loc[:, COLS].sort_values(["date", "ric"]).reset_index(drop=True)
     if len(panel) != len(grid) or panel.duplicated(["date", "ric"]).any():
-        raise ValueError("panel rows differ from the member-day grid; duplicate input keys?")
+        raise ValueError("panel rows differ from the stock-day grid; duplicate input keys?")
     path = Path(cfg["align"]["out"])
     store.write_parquet(panel, path)
-    members = panel.groupby("date").size()
+    held = panel.loc[panel["member"]]
+    per_day = held.groupby("date").size()
     log.info(
-        "wrote %s (%d rows, %d days %s..%s, %d-%d members/day)",
+        "wrote %s (%d rows, %d member rows, %d days %s..%s, %d-%d members/day)",
         path,
         len(panel),
-        len(members),
+        len(held),
+        len(per_day),
         panel["date"].min().date(),
         panel["date"].max().date(),
-        members.min(),
-        members.max(),
+        per_day.min(),
+        per_day.max(),
     )
-    nan = panel[["close", "ret", *MARKET, *FEATURES]].isna().mean() * 100
-    log.info("NaN %%: %s", ", ".join(f"{k} {v:.1f}" for k, v in nan.items()))
+    nan = held[["close", "ret", *MARKET, *FEATURES]].isna().mean() * 100
+    log.info("member NaN %%: %s", ", ".join(f"{k} {v:.1f}" for k, v in nan.items()))
 
 
 def clean_panel(cfg: dict[str, Any]) -> None:
     """Write <clean.out>: <align.out> with features ranked to [-1, 1] per date, NaN → 0.
 
-    fund_date stays raw. Rows without a close (delisting tails) are masked: unranked,
-    ranked features 0. Adds the model inputs ret_n, fund_date_n, rf_n, mkt_ret_n, vix_n.
+    fund_date stays raw. Member rows without a close (delisting tails) are masked: unranked,
+    ranked features 0. Non-member rows keep NaN there. Adds the model inputs ret_n,
+    fund_date_n, rf_n, mkt_ret_n, vix_n.
     Reads: <align.out>, <extra_prices.out>
     """
     df = _read(cfg["align"]["out"])
+    if "member" not in df:
+        raise RuntimeError("old panel without `member`; run `factor-weaver data build align`")
     df["ret_n"], df["fund_date_n"] = df["ret"], df["fund_date"]
     ranked = [*RANKED, "ret_n", "fund_date_n"]
-    df.loc[df["close"].isna(), ranked] = np.nan  # delisted: not in the cross-section
+    # not in the cross-section: history rows and delisted members
+    df.loc[~df["member"] | df["close"].isna(), ranked] = np.nan
     for f in ranked:
         by_date = df.groupby("date")[f]
         rank = cast(pd.Series, by_date.rank(method="average"))
         n = cast(pd.Series, by_date.transform("count"))
         fill = 1.0 if f == "fund_date_n" else 0.0  # no report in force: stalest
-        df[f] = (rank - 1).div(n - 1).mul(2).sub(1).fillna(fill)  # n == 1 → 0/0 → fill
+        # n == 1 → 0/0 → fill; history rows stay NaN
+        df[f] = (rank - 1).div(n - 1).mul(2).sub(1).fillna(fill).where(df["member"])
 
     m = _market(cfg)
     start, end = pd.Timestamp(cfg["universe"]["start"]), pd.Timestamp(cfg["clean"]["fit_end"])

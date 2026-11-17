@@ -86,11 +86,19 @@ def aligned(tmp_path: Path) -> pd.DataFrame:
 
 
 def test_member_grid_covers_every_trading_day_of_the_quarter(aligned: pd.DataFrame) -> None:
-    days = {r: aligned.xs(r).index for r in "ABC"}
+    held = aligned[aligned["member"]]
+    days = {r: held.xs(r).index for r in "ABC"}
     assert days["A"].equals(Q2.union(Q3))
     assert days["B"].equals(Q2)  # kept through the delisting tail
     assert days["C"].equals(Q3)
     assert (aligned.index.get_level_values("date").dayofweek < 5).all()
+
+
+def test_history_rows_keep_prices_outside_membership(aligned: pd.DataFrame) -> None:
+    c = aligned.xs("C").loc[Q2]  # priced before it enters the universe
+    assert len(c) == len(Q2) and not c["member"].any()
+    assert c["close"].eq(10.0).all() and c["ret"].eq(0.0).all()
+    assert aligned.xs("B").index.equals(Q2)  # no price after delisting: no row after its quarter
 
 
 def test_close_and_return_from_prices(aligned: pd.DataFrame) -> None:
@@ -140,41 +148,45 @@ def test_clean_ranks_tradable_members_and_leaves_prices(tmp_path: Path) -> None:
         ]
     ).to_parquet(cfg["extra_prices"]["out"])
     df = pd.DataFrame(
-        {
-            "date": pd.to_datetime(["2020-01-02"] * 4 + ["2020-01-03"] * 2),
-            "ric": ["A", "B", "C", "D", "A", "B"],
-            "permid": ["a", "b", "c", "d", "a", "b"],
-            "close": [1.0, 2.0, 3.0, np.nan, 5.0, 6.0],  # D delisted
-            "ret": [np.nan, 0.1, -0.2, 0.3, 0.4, np.nan],
-            "rf": [1e-4] * 4 + [2e-4] * 2,
-            "mkt_ret": [0.01] * 4 + [np.nan] * 2,
-            "vix": [20.0] * 4 + [21.0] * 2,
+        {  # last row: E is priced but not a member (history row)
+            "date": pd.to_datetime(["2020-01-02"] * 4 + ["2020-01-03"] * 2 + ["2020-01-02"]),
+            "ric": ["A", "B", "C", "D", "A", "B", "E"],
+            "permid": ["a", "b", "c", "d", "a", "b", "e"],
+            "member": [True] * 6 + [False],
+            "close": [1.0, 2.0, 3.0, np.nan, 5.0, 6.0, 9.0],  # D delisted
+            "ret": [np.nan, 0.1, -0.2, 0.3, 0.4, np.nan, 0.5],
+            "rf": [1e-4] * 4 + [2e-4] * 2 + [1e-4],
+            "mkt_ret": [0.01] * 4 + [np.nan] * 2 + [0.01],
+            "vix": [20.0] * 4 + [21.0] * 2 + [20.0],
         }
     )
     for f in FEATURES:
         df[f] = np.nan
-    df["momentum"] = [1.0, 2.0, 2.0, np.nan, 7.0, np.nan]
-    df["size"] = [5.0, 9.0, 1.0, 3.0, 0.0, 0.0]
-    df["fund_date"] = [30.0, np.nan, 0.0, 60.0, np.nan, np.nan]
+    df["momentum"] = [1.0, 2.0, 2.0, np.nan, 7.0, np.nan, 9.0]
+    df["size"] = [5.0, 9.0, 1.0, 3.0, 0.0, 0.0, 7.0]
+    df["fund_date"] = [30.0, np.nan, 0.0, 60.0, np.nan, np.nan, 10.0]
     df.to_parquet(cfg["align"]["out"])
 
     clean_panel(cfg)
     out = pd.read_parquet(cfg["clean"]["out"])
-    assert out["momentum"].tolist() == [-1.0, 0.5, 0.5, 0.0, 0.0, 0.0]  # ties, NaN, n == 1
-    assert out["size"].tolist() == [0.0, 1.0, -1.0, 0.0, 0.0, 0.0]  # D masked
-    assert not out[RANKED].isna().any().any()
-    keep = ["date", "ric", "close", "ret", "rf", "mkt_ret", "vix", "fund_date"]  # raw
+    held, e = out.iloc[:6], out.iloc[6]
+    assert held["momentum"].tolist() == [-1.0, 0.5, 0.5, 0.0, 0.0, 0.0]  # ties, NaN, n == 1
+    assert held["size"].tolist() == [0.0, 1.0, -1.0, 0.0, 0.0, 0.0]  # D masked, E not ranked
+    assert not held[RANKED].isna().any().any()
+    keep = ["date", "ric", "member", "close", "ret", "rf", "mkt_ret", "vix", "fund_date"]  # raw
     pd.testing.assert_frame_equal(out[keep], df[keep])
 
-    assert out["ret_n"].tolist() == [0.0, 1.0, -1.0, 0.0, 0.0, 0.0]
-    assert out["fund_date_n"].tolist() == [1.0, 1.0, -1.0, 1.0, 1.0, 1.0]  # missing → stale
+    assert held["ret_n"].tolist() == [0.0, 1.0, -1.0, 0.0, 0.0, 0.0]
+    assert held["fund_date_n"].tolist() == [1.0, 1.0, -1.0, 1.0, 1.0, 1.0]  # missing → stale
+    assert e[[*RANKED, "ret_n", "fund_date_n"]].isna().all()  # history row: no ranked inputs
+    assert e[["rf_n", "mkt_ret_n", "vix_n"]].notna().all()
     fit = days < "2020-01-01"
 
     def scaled(x: np.ndarray) -> float:  # last value, clipped to the fit percentiles
         lo, hi = np.nanquantile(x[fit], [0.01, 0.99])
         return float((np.clip(x[-1], lo, hi) - lo) / (hi - lo) * 2 - 1)
 
-    last = out.iloc[-1]  # 2020-01-03
+    last = out.iloc[5]  # 2020-01-03
     assert last["vix_n"] == pytest.approx(scaled(vix))
     rf = np.r_[np.nan, irx[:-1]] / 100 / 252  # rf on day t uses the yield of t-1
     assert last["rf_n"] == pytest.approx(scaled(rf))
@@ -183,4 +195,8 @@ def test_clean_ranks_tradable_members_and_leaves_prices(tmp_path: Path) -> None:
     extra = pd.read_parquet(cfg["extra_prices"]["out"])
     extra.drop(extra.index[-1]).to_parquet(cfg["extra_prices"]["out"])  # no VIX on 2020-01-03
     with pytest.raises(RuntimeError, match="market inputs missing"):
+        clean_panel(cfg)
+
+    df.drop(columns="member").to_parquet(cfg["align"]["out"])  # panel built before `member`
+    with pytest.raises(RuntimeError, match="without `member`"):
         clean_panel(cfg)

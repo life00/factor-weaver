@@ -3,7 +3,7 @@ title: Explore panel
 jupyter: python3
 ---
 
-Member-day panel (`build/panel.py`): `data/interim/panel.parquet` (`align`, raw, NaN kept) and `data/processed/panel.parquet` (`clean`, ranked to [-1, 1], NaN -> 0, `*_n` model inputs).
+Member rows of the stock-day panel (`build/panel.py`): `data/interim/panel.parquet` (`align`, raw, NaN kept) and `data/processed/panel.parquet` (`clean`, ranked to [-1, 1], NaN -> 0, `*_n` model inputs). The non-member rows (`member == False`) are return history only and are dropped here.
 
 ```{python}
 import os
@@ -18,8 +18,8 @@ while not (Path.cwd() / "config" / "data.yaml").exists() and Path.cwd().parent !
 
 from factor_weaver.data.build.panel import FEATURES, MARKET, RANKED
 
-raw = pd.read_parquet("data/interim/panel.parquet")
-proc = pd.read_parquet("data/processed/panel.parquet")
+raw = pd.read_parquet("data/interim/panel.parquet").query("member").reset_index(drop=True)
+proc = pd.read_parquet("data/processed/panel.parquet").query("member").reset_index(drop=True)
 COLS = ["close", "ret", *MARKET, *FEATURES]
 INPUTS = [*RANKED, "ret_n", "fund_date_n", "rf_n", "mkt_ret_n", "vix_n"]
 
