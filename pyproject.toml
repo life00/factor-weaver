@@ -19,6 +19,7 @@ dependencies = [
     "rich>=15.0.0",
     "rich-argparse>=1.8.0",
     "scikit-learn>=1.4",
+    "scipy>=1.11",
     "yfinance>=0.2.50",
 ]
 

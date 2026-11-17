@@ -69,3 +69,4 @@ align:
 
 clean:
   out: data/processed/panel.parquet
+  spread_end: "2010-01-01" # exclusive; tanh spreads fitted on the first walk-forward training window (eval.yaml)

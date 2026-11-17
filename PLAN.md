@@ -38,7 +38,8 @@ Equivalence guarantees — the central design decision:
    on every trading day of its quarter, 1998–2025 — technical, fundamental (next
    trading day after availability, ≤365 days), behavioral (28-day sentiment, 7-day attention); features
    ranked per date to [-1, 1], NaN → 0 (`fund_date` raw days, NaN kept); market columns raw (`rf` daily cash
-   return from `^IRX`, `mkt_ret` from `^SP500TR`, `vix`); raw version `align.out`.
+   return from `^IRX`, `mkt_ret` from `^SP500TR`, `vix`); model inputs `ret_n`, `fund_date_n`,
+   `mkt_ret_n`, `rf_n`, `vix_n` in [-1, 1] (`docs/features.md`); raw version `align.out`.
 2. `data/interim/extra_prices.parquet` (implemented): `^SP500TR`, `^VIX`, `^IRX`
    from `yahoo.extra_symbols` in `config/data.yaml`. `^IRX` is a 13-week T-bill
    annualized YIELD, not a price — the engine converts it to a daily cash

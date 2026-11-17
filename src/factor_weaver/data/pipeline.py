@@ -181,7 +181,7 @@ STEPS: tuple[Step, ...] = (
         "clean",
         panel.clean_panel,
         "build",
-        ins=("align.out",),
+        ins=("align.out", "extra_prices.out"),
         outs=("clean.out",),
     ),
 )

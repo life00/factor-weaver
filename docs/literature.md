@@ -74,6 +74,9 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
   - cross-sectional rank transformation (`clean` step; see `docs/features.md`)
     - Kelly, Pruitt & Su (2019): ranks each characteristic across stocks every month and maps it to [−0.5, 0.5] for its insensitivity to outliers; results qualitatively unchanged without the transformation; source for the per-date rank normalization of the stock features
     - Freyberger, Neuhierl & Weber (2020): rank-transforms each characteristic across stocks every month to the unit interval; insensitive to outliers and based on relative rather than absolute values, as in portfolio sorts; source for the per-date rank normalization of the stock features
+  - backward-looking standardization and tanh squashing (`clean` market inputs)
+    - Kelly, Malamud & Zhou (2024): standardize the Goyal–Welch predictors (incl. the lagged market return) by an expanding-window historical standard deviation (36-month minimum), preserving the out-of-sample nature of forecasts; source for the expanding-window statistics of `mkt_ret_n`, `rf_n`, `vix_n`
+    - Guimerà Cuevas & Schmid (2024): tanh of the standardized feature, $\tanh(\alpha (x - \mu) / \sigma)$, as robust feature normalization bounded to $[-1, 1]$; its Wasserstein tanh-estimator (spread $\alpha$ fitted per feature against a truncated Gaussian target) is the squashing of `mkt_ret_n`, `rf_n`, `vix_n`
 - model architecture
   - encoder
     - Xue & Ye (2025): cross-stock transformer attention to capture inter-asset correlations; attention mechanism provides built-in interpretability
@@ -114,12 +117,14 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
 - Frazzini, A., Israel, R., & Moskowitz, T. J. (2018). Trading Costs. _SSRN_. <https://papers.ssrn.com/sol3/papers.cfm?abstract_id=3229719>
 - Freyberger, J., Neuhierl, A., & Weber, M. (2020). Dissecting Characteristics Nonparametrically. _The Review of Financial Studies_, _33_(5), 2326-2377. <https://doi.org/10.1093/rfs/hhz123>
 - González-Cortés, D., Onieva, E., Pastor, I., Trinchera, L., & Wu, J. (2024). Portfolio construction using explainable reinforcement learning. _Expert Systems_, _41_(11), e13667. <https://doi.org/10.1111/exsy.13667>
+- Guimerà Cuevas, F., & Schmid, H. (2024). Robust Non-linear Normalization of Heterogeneous Feature Distributions with Adaptive Tanh-Estimators. _Proceedings of the 27th International Conference on Artificial Intelligence and Statistics_, PMLR _238_, 406-414. <https://proceedings.mlr.press/v238/guimera-cuevas24a.html>
 - Gu, S., Kelly, B., & Xiu, D. (2020). Empirical Asset Pricing via Machine Learning. _The Review of Financial Studies_, _33_(5), 2223-2273. <https://doi.org/10.1093/rfs/hhaa009>
 - Gunjan, A., & Bhattacharyya, S. (2022). A brief review of portfolio optimization techniques. _Artificial Intelligence Review_, _56_(5), 3847-3886. <https://doi.org/10.1007/s10462-022-10273-7>
 - Fama, E. F., & French, K. R. (2015). A five-factor asset pricing model. _Journal of Financial Economics_, _116_(1), 1-22. <https://doi.org/10.1016/j.jfineco.2014.10.010>
 - He, G., & Litterman, R. (2002). The Intuition Behind Black-Litterman Model Portfolios. _SSRN_. <https://consensus.app/papers/details/4719e06784f95085930da2f2e115adb3/>
 - Heston, S. L., & Sinha, N. R. (2017). News vs. Sentiment: Predicting Stock Returns from News Stories. _Financial Analysts Journal_, _73_(3), 67-83. <https://doi.org/10.2469/faj.v73.n3.3>
 - Jo, Y.-S., et al. (2026). Rethinking Variable Importance in Machine Learning: An Economic Perspective on Empirical Asset Pricing. _Financial Analysts Journal_. <https://consensus.app/papers/details/54b526c659a559cf8f981cd4bf0d38f6/>
+- Kelly, B. T., Malamud, S., & Zhou, K. (2024). The Virtue of Complexity in Return Prediction. _The Journal of Finance_, _79_(1), 459-503. <https://doi.org/10.1111/jofi.13298>
 - Kelly, B. T., Pruitt, S., & Su, Y. (2019). Characteristics are covariances: A unified model of risk and return. _Journal of Financial Economics_, _134_(3), 501-524. <https://doi.org/10.1016/j.jfineco.2019.05.001>
 - Kirtac, K., & Germano, G. (2024). Sentiment trading with large language models. _Finance Research Letters_, _62_, 105227. <https://doi.org/10.1016/j.frl.2024.105227>
 - Kirtac, K., & Germano, G. (2025). Large language models in finance: what is financial sentiment? _arXiv:2503.03612_. <https://doi.org/10.48550/arXiv.2503.03612>

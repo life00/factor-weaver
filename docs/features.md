@@ -45,7 +45,7 @@ t-statistics from Lewellen (2015) Table 2 (stocks above the NYSE median, 15-vari
 - fundamentals: LSEG `TR.F.*`, quarterly; flows over the trailing twelve months (TTM), stocks at the latest quarter
 - availability
   - fundamentals: from the trading day after `max(source_date, original_announcement_date)` (`docs/data.md`), else 60 days after period end; missing once older than 365 days
-  - `fund_date`: days since the availability date of the report in force; not ranked (reports cluster in earnings seasons, so a rank drops absolute staleness): raw days, missing = no report in force
+  - `fund_date`: days since the availability date of the report in force; raw days, missing = no report in force; ranked as model input `fund_date_n` (see Normalization)
   - behavioral: MarketPsych day $d$ covers the 24 h to 15:30 ET → usable at the close of $d$ (the 3:30 pm news cutoff of [tetlock-2008-more-than-words]); no row = zero buzz
 - financials: kept; every feature is defined for banks and insurers
 
@@ -126,6 +126,14 @@ t-statistics from Lewellen (2015) Table 2 (stocks above the NYSE median, 15-vari
   - sentiment: news sentiment
   - attention: media attention
   - volatility, size, reversal, turnover: unused
+- model inputs beside the raw columns (`*_n`, all in $[-1, 1]$; raw `ret`, `fund_date`, `rf`, `mkt_ret`, `vix` kept for the engine)
+  - `ret_n`: ranked per date like the features, missing → 0
+  - `fund_date_n`: ranked per date; missing (no report in force, staler than any report) → 1, the stale end; ranking keeps which stocks have not reported yet this season, not the absolute age
+  - `mkt_ret_n`, `rf_n`, `vix_n`: one rule, $\tanh(\alpha (x - \mu_t) / \sigma_t)$, the Wasserstein tanh-estimator ([guimera-cuevas-2024-adaptive-tanh-estimators] eq. 9)
+    - $\mu_t$, $\sigma_t$: expanding-window mean and standard deviation of the series' own history, at least 756 trading days (36 months), as Kelly, Malamud & Zhou (2024, sec. 6.1) standardize the Goyal–Welch predictors (incl. the T-bill rate `tbl`, stock variance `svar` and the lagged market return)
+    - $\tanh$: robust to outliers, bounded to $[-1, 1]$
+    - $\alpha$ per column: minimizes the 1-Wasserstein distance between the output and a standard Gaussian truncated at $q = 0.001$, rescaled to $[-1, 1]$ (eq. 7–8; reproduces the paper's Table 2 Normal spread 0.33); fitted once on the panel dates before `clean.spread_end` (2010, the first walk-forward training window), so validation and test years never enter it; 1998–2009: `rf` 0.14, `mkt_ret` 0.33, `vix` 0.23
+    - windows run over the whole `extra_prices` history from 1994, so they are filled before the panel starts; point-in-time, no refit per fold
 - rejected: z-scores after 1%/99% winsorizing ([lewellen-2015-cross-section-expected-returns]); keeps magnitudes, but with 50 stocks a single outlier shifts the mean and SD
 
 ## Rejected

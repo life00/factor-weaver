@@ -24,7 +24,15 @@ freyberger-2020-dissecting-characteristics], missing → 0, the cross-sectional 
 [gu-2020-empirical-asset-pricing-ml]. A member without a close (delisted mid-quarter)
 is not tradable: left out of the ranks, all its ranked features 0. fund_date (raw days,
 NaN = no report in force), close, ret and the market columns pass through untouched;
-the engine reads close.isna() as delisted.
+the engine reads close.isna() as delisted. Model inputs beside them, all in [-1, 1]:
+- ret_n: ret ranked the same way, missing → 0
+- fund_date_n: fund_date ranked the same way (1 = stalest), missing → 1 (no report in
+  force is staler than any report)
+- rf_n, mkt_ret_n, vix_n: tanh(alpha * (x - mean) / sd), the Wasserstein
+  tanh-estimator [guimera-cuevas-2024-adaptive-tanh-estimators] eq. 9; mean and sd over
+  an expanding window of the full <extra_prices.out> history, at least <NORM_MIN_DAYS>
+  days (Kelly, Malamud & Zhou 2024, sec. 6.1); alpha per column, fitted once on the
+  panel dates before <clean.spread_end> (the first walk-forward training window)
 """
 
 import logging
@@ -33,6 +41,8 @@ from typing import Any, cast
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize_scalar
+from scipy.stats import norm
 
 from factor_weaver.data import store
 from factor_weaver.data.build.behavioral import FEATURES as BEHAVIORAL_FEATURES
@@ -47,6 +57,8 @@ MARKET = ["rf", "mkt_ret", "vix"]
 FEATURES = [*TECHNICAL_FEATURES, *FUNDAMENTAL_FEATURES, "fund_date", *BEHAVIORAL_FEATURES]
 RANKED = [f for f in FEATURES if f != "fund_date"]
 COLS = ["date", "ric", "permid", "close", "ret", *MARKET, *FEATURES]
+NORM_MIN_DAYS = 756  # 36 months of trading days (Kelly, Malamud & Zhou 2024)
+SPREAD_Q = 0.001  # Gaussian target truncated at q [guimera-cuevas-2024-adaptive-tanh-estimators]
 
 
 def _read(path: str, columns: list[str] | None = None) -> pd.DataFrame:
@@ -59,6 +71,38 @@ def _read(path: str, columns: list[str] | None = None) -> pd.DataFrame:
     return df
 
 
+def _market(cfg: dict[str, Any]) -> pd.DataFrame:
+    """rf, mkt_ret, vix on every <CALENDAR_SYMBOL> date of <extra_prices.out>, indexed by date."""
+    extra = _read(cfg["extra_prices"]["out"], ["date", "symbol", "close"])
+    wide = extra.pivot(index="date", columns="symbol", values="close")
+    absent = {CALENDAR_SYMBOL, RF_SYMBOL, VIX_SYMBOL} - set(wide.columns)
+    if absent:
+        raise RuntimeError(f"extra prices lack {sorted(absent)}; check yahoo.extra_symbols")
+    wide = wide.loc[wide[CALENDAR_SYMBOL].notna()].sort_index()  # rows = full calendar
+    return pd.DataFrame(
+        {
+            "rf": wide[RF_SYMBOL].ffill().shift(1) / 100 / 252,
+            "mkt_ret": wide[CALENDAR_SYMBOL].pct_change(fill_method=None),
+            "vix": wide[VIX_SYMBOL],
+        }
+    )
+
+
+def _spread(z: np.ndarray) -> float:
+    """Spread alpha minimizing the 1-Wasserstein distance between tanh(alpha * z) and a
+    standard Gaussian truncated at SPREAD_Q, rescaled to [-1, 1] (eq. 7-8, bounded Brent).
+    """
+    t = np.linspace(-1, 1, 2001)
+    target = (norm.cdf(t * norm.ppf(1 - SPREAD_Q)) - SPREAD_Q) / (1 - 2 * SPREAD_Q)
+    z = np.sort(z)
+
+    def loss(a: float) -> float:
+        cdf = np.searchsorted(np.tanh(a * z), t, side="right") / len(z)
+        return float(np.abs(target - cdf).mean() * 2)  # integral over [-1, 1]
+
+    return float(cast(Any, minimize_scalar(loss, bounds=(0.01, 5), method="bounded")).x)
+
+
 def align_panel(cfg: dict[str, Any]) -> None:
     """Write <align.out> (columns: date, ric, permid, close, ret, rf, mkt_ret, vix, *features).
 
@@ -67,21 +111,10 @@ def align_panel(cfg: dict[str, Any]) -> None:
     """
     u = cfg["universe"]
     start, end = pd.Timestamp(u["start"]), pd.Timestamp(u["end"])
-    extra = _read(cfg["extra_prices"]["out"], ["date", "symbol", "close"])
-    wide = extra.pivot(index="date", columns="symbol", values="close")
-    absent = {CALENDAR_SYMBOL, RF_SYMBOL, VIX_SYMBOL} - set(wide.columns)
-    if absent:
-        raise RuntimeError(f"extra prices lack {sorted(absent)}; check yahoo.extra_symbols")
-    wide = wide.loc[wide[CALENDAR_SYMBOL].notna()].sort_index()  # rows = full calendar
-    market = pd.DataFrame(
-        {
-            "rf": wide[RF_SYMBOL].ffill().shift(1) / 100 / 252,
-            "mkt_ret": wide[CALENDAR_SYMBOL].pct_change(fill_method=None),
-            "vix": wide[VIX_SYMBOL],
-        }
-    ).reset_index()
-    cal = pd.DatetimeIndex(wide.index)
+    market = _market(cfg)
+    cal = pd.DatetimeIndex(market.index)
     cal = cal[(cal >= start) & (cal < end)]
+    market = market.reset_index()
     if cal.empty:
         raise RuntimeError(f"no {CALENDAR_SYMBOL} dates in [{start}, {end}); run extra-prices")
 
@@ -141,16 +174,31 @@ def clean_panel(cfg: dict[str, Any]) -> None:
     """Write <clean.out>: <align.out> with features ranked to [-1, 1] per date, NaN → 0.
 
     fund_date stays raw. Rows without a close (delisting tails) are masked: unranked,
-    ranked features 0.
-    Reads: <align.out>
+    ranked features 0. Adds the model inputs ret_n, fund_date_n, rf_n, mkt_ret_n, vix_n.
+    Reads: <align.out>, <extra_prices.out>
     """
     df = _read(cfg["align"]["out"])
-    df.loc[df["close"].isna(), RANKED] = np.nan  # delisted: not in the cross-section
-    for f in RANKED:
+    df["ret_n"], df["fund_date_n"] = df["ret"], df["fund_date"]
+    ranked = [*RANKED, "ret_n", "fund_date_n"]
+    df.loc[df["close"].isna(), ranked] = np.nan  # delisted: not in the cross-section
+    for f in ranked:
         by_date = df.groupby("date")[f]
         rank = cast(pd.Series, by_date.rank(method="average"))
         n = cast(pd.Series, by_date.transform("count"))
-        df[f] = (rank - 1).div(n - 1).mul(2).sub(1).fillna(0.0)  # n == 1 → 0/0 → 0
+        fill = 1.0 if f == "fund_date_n" else 0.0  # no report in force: stalest
+        df[f] = (rank - 1).div(n - 1).mul(2).sub(1).fillna(fill)  # n == 1 → 0/0 → fill
+
+    m = _market(cfg)
+    w = m.expanding(min_periods=NORM_MIN_DAYS)
+    z = (m - w.mean()) / w.std()
+    start, end = pd.Timestamp(cfg["universe"]["start"]), pd.Timestamp(cfg["clean"]["spread_end"])
+    fit = z.loc[(z.index >= start) & (z.index < end)]
+    alpha = pd.Series({c: _spread(fit[c].dropna().to_numpy()) for c in z})
+    log.info("tanh spreads: %s", ", ".join(f"{c} {a:.3f}" for c, a in alpha.items()))
+    z = cast(pd.DataFrame, np.tanh(z * alpha)).add_suffix("_n")
+    df = df.merge(z, left_on="date", right_index=True, how="left")
+    if df[z.columns].isna().to_numpy().any():
+        raise RuntimeError(f"market inputs need {NORM_MIN_DAYS} extra-price days before the panel")
     path = Path(cfg["clean"]["out"])
     store.write_parquet(df, path)
     log.info("wrote %s (%d rows, %d features ranked)", path, len(df), len(RANKED))
