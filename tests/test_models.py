@@ -1,0 +1,85 @@
+"""Walk-forward folds, the model contract and the basic benchmarks (synthetic)."""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from factor_weaver import config, models
+from factor_weaver.engine import backtest
+from factor_weaver.eval import folds
+from factor_weaver.eval.folds import Fold
+from factor_weaver.models.benchmarks import equal_weight, mean_variance, optimize
+
+CFG = {
+    "window": {"start": "2013-01-01", "end": "2026-01-01"},
+    "walk_forward": {"train_start": "1998-01-01", "valid_years": 3, "refit": "Y"},
+    "clean": {"fit_end": "2010-01-01"},
+}
+DATES = pd.bdate_range("1998-01-01", "2025-12-31")
+FOLD = Fold(2020, range(0), range(0), range(0))  # the basic benchmarks ignore the fold
+
+
+def test_folds_follow_the_walk_forward_scheme():
+    fs = folds.folds(CFG, DATES)
+    assert [f.year for f in fs] == list(folds.years(CFG)) == list(range(2013, 2026))
+    first = fs[0]
+    assert (DATES[first.train.start].year, DATES[first.train.stop - 1].year) == (1998, 2009)
+    assert (DATES[first.valid.start].year, DATES[first.valid.stop - 1].year) == (2010, 2012)
+    assert (DATES[first.test.start].year, DATES[first.test.stop - 1].year) == (2013, 2013)
+    for f in fs:  # ordered and disjoint: train, then validation, then the test year
+        assert f.train.start == 0 and f.train.stop == f.valid.start
+        assert f.valid.stop == f.test.start and len(f.test) > 200
+    assert all(a.test.stop == b.test.start for a, b in zip(fs, fs[1:]))  # test years tile
+
+
+def test_folds_clip_to_the_window_and_reject_a_start_before_fit_end():
+    fs = folds.folds(CFG | {"window": {"start": "2014-07-01", "end": "2015-03-01"}}, DATES)
+    assert [f.year for f in fs] == [2014, 2015]
+    assert DATES[fs[0].test.start] == pd.Timestamp("2014-07-01")
+    assert DATES[fs[0].valid.stop - 1].year == 2013  # validation does not follow the window
+    assert DATES[fs[1].test.stop - 1] == pd.Timestamp("2015-02-27")
+    with pytest.raises(SystemExit, match="clean.fit_end"):
+        folds.years(CFG | {"window": {"start": "2009-06-01", "end": "2011-01-01"}})
+    cfg = CFG | {"window": CFG["window"].copy()}
+    folds.set_window(cfg, None, "2014-01-01")
+    assert list(folds.years(cfg)) == [2013] and CFG["window"]["end"] == "2026-01-01"
+
+
+def test_equal_weight_splits_evenly_over_todays_members(toy_market):
+    member = [[True, True, False], [True, False, True]]
+    market = toy_market(np.zeros((2, 3)), member)
+    weights = equal_weight.make({}, market, FOLD, Path())
+    assert weights(market, np.zeros(3)).tolist() == [0.5, 0, 0.5]
+    assert weights(market.upto(0), np.zeros(3)).tolist() == [0.5, 0.5, 0]
+
+
+def test_tangency_is_long_only_capped_and_never_falls_back():
+    mu, cov = np.array([0.10, 0.08, 0.02]), np.diag([0.04, 0.03, 0.02])
+    w = optimize.tangency(mu, cov, 0.01, 0.5)
+    assert w.sum() == pytest.approx(1) and w.min() >= 0 and w.max() <= 0.5 + 1e-6
+    assert w[0] > w[2]
+    with pytest.raises(ValueError, match="risk-free rate"):  # no asset beats rf: the run stops
+        optimize.tangency(mu - 1, cov, 0.01, 0.5)
+
+
+def test_mean_variance_gives_short_histories_no_weight(toy_market):
+    ret = np.random.default_rng(1).normal(0.001, 0.01, (120, 5))
+    ret[:40, 3] = np.nan  # 80 returns in the window: eligible
+    ret[:110, 4] = np.nan  # listed 10 days ago: below min_history
+    market = toy_market(ret, np.ones((120, 5), bool))
+    spec = {"lookback_days": 100, "min_history": 60, "weight_cap": 0.5}
+    w = mean_variance.make(spec, market, FOLD, Path())(market, np.zeros(5))
+    assert w[4] == 0 and w[:4].max() > 0
+    backtest.rebalance(np.zeros(5), w, market.member[-1], 0.5, 0.0)  # a valid target
+
+
+def test_spec_overlays_the_model_entry_and_every_entry_is_registered():
+    cfg = config.load("eval", "models")  # the real config files
+    engine = {k: cfg[k] for k in models.ENGINE}
+    assert models.spec(cfg, "equal_weight") == engine and engine["rebalance"] == "M"
+    assert models.spec(cfg, "rl")["rebalance"] == "D"  # the entry wins
+    assert models.spec(cfg, "index_buy_hold") == engine  # the reference has no entry
+    for name in cfg["models"]:
+        assert models.get(cfg, name) is models.REGISTRY[name]

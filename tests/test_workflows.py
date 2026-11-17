@@ -1,33 +1,154 @@
-"""Workflow model selection: registry dispatch and name validation."""
+"""train / eval / report workflows on a synthetic panel and a temporary MLflow store."""
 
 import argparse
 import logging
+from pathlib import Path
+from typing import Any
 
+import pandas as pd
 import pytest
 
 from factor_weaver import models
-from factor_weaver.workflows import evaluate, train
+from factor_weaver.engine import market as mkt
+from factor_weaver.engine.market import Market
+from factor_weaver.eval.folds import Fold
+from factor_weaver.models.benchmarks import equal_weight
+from factor_weaver.workflows import evaluate, report, train
+
+YEARS = range(2020, 2022)
 
 
-def test_train_rejects_unknown_model():
-    with pytest.raises(SystemExit, match="not trainable"):
-        train.run({}, argparse.Namespace(model="mystery"))
+def _cfg(tmp_path: Path, **entries: Any) -> dict[str, Any]:
+    return {
+        "clean": {"out": str(tmp_path / "panel.parquet"), "fit_end": "2016-01-01"},
+        "window": {"start": "2020-01-01", "end": "2022-01-01"},
+        "walk_forward": {"train_start": "2015-01-01", "valid_years": 2, "refit": "Y"},
+        "fees_bps": 10,
+        "weight_cap": 0.5,
+        "no_trade_band": 0,
+        "rebalance": "M",
+        "models": {"equal_weight": {}, **entries},
+        "models_out": str(tmp_path / "models"),
+        "mlflow": {
+            "experiment": "test",
+            "tracking_uri": (tmp_path / "mlruns").as_uri(),
+            "artifacts": str(tmp_path / "artifacts"),
+        },
+    }
 
 
-def test_eval_rejects_unknown_model():
-    with pytest.raises(SystemExit, match="unknown model"):
-        evaluate.select(argparse.Namespace(models=["mystery"]))
+def _args(*names: str, **flags: Any) -> argparse.Namespace:
+    return argparse.Namespace(**{"models": list(names), "start": None, "end": None, **flags})
 
 
-def test_eval_selects_all_registered_by_default():
-    assert evaluate.select(argparse.Namespace(models=[])) == list(models.REGISTRY)
+def test_unknown_models_are_rejected(tmp_path: Path):
+    for workflow in (train, evaluate):
+        with pytest.raises(SystemExit, match="unknown model 'mystery'"):
+            workflow.run(_cfg(tmp_path), _args("mystery", refresh=False))
 
 
-def test_rl_without_checkpoint_errors_when_explicit_and_skips_when_implicit(caplog):
-    args = argparse.Namespace(models=["rl"], checkpoint=None, start=None, end=None)
-    with pytest.raises(SystemExit, match="needs a checkpoint"):
-        evaluate.run({"rl": {}}, args)
-    args.models = []
+def test_default_selection_is_the_configured_models_then_the_reference(tmp_path: Path):
+    cfg = _cfg(tmp_path, rl={})
+    names = models.select(cfg, [], also=(evaluate.REFERENCE,))
+    assert names == ["equal_weight", "rl", "index_buy_hold"]
+    assert models.select(cfg, ["rl"]) == ["rl"]
+
+
+def test_train_fits_each_fold_once_resumes_and_never_reuses_a_stale_fit(
+    tmp_path: Path, panel: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    fitted = []
+
+    def fit(spec: dict[str, Any], market: Market, fold: Fold, path: Path) -> None:
+        assert len(market.dates) == fold.valid.stop  # the market ends on the last validation day
+        fitted.append(fold.year)
+
+    monkeypatch.setitem(models.REGISTRY, "fake", models.Model(equal_weight.make, fit))
+    cfg, root = _cfg(tmp_path, fake={"depth": 2}), tmp_path / "models" / "fake"
+
+    train.run(cfg, _args(refresh=False))  # equal_weight has nothing to train
+    assert fitted == [2020, 2021] and models.ready(cfg, "fake", YEARS)
+    assert not (tmp_path / "models" / "equal_weight").exists()
+    train.run(cfg, _args(refresh=False))
+    assert fitted == [2020, 2021]  # finished folds are skipped
+
+    (root / "2021" / "done").unlink()  # interrupted mid-fold, with a partial save
+    (root / "2021" / "last.pt").write_text("partial")
+    train.run(cfg, _args(refresh=False))
+    assert fitted == [2020, 2021, 2021] and (root / "2021" / "last.pt").exists()  # in place
+
+    cfg["models"]["fake"]["depth"] = 3  # the config changed: the fits are stale
+    assert not models.ready(cfg, "fake", YEARS)  # eval refuses them
+    with pytest.raises(SystemExit, match="another panel or config"):
+        train.run(cfg, _args("fake", refresh=False))
     with caplog.at_level(logging.WARNING):
-        evaluate.run({"rl": {}}, args)
-    assert "skipping rl" in caplog.text
+        train.run(cfg, _args(refresh=False))
+    assert "skipping fake" in caplog.text and len(fitted) == 3
+    train.run(cfg, _args(refresh=True))
+    assert fitted[3:] == [2020, 2021] and models.ready(cfg, "fake", YEARS)
+    assert not (root / "2021" / "last.pt").exists()  # --refresh starts the fold from scratch
+
+
+def test_placeholders_error_when_named_and_are_skipped_otherwise(
+    tmp_path: Path, panel: Path, caplog: pytest.LogCaptureFixture
+):
+    cfg = _cfg(tmp_path, gbrt={}, blb={}, rl={})
+    with pytest.raises(SystemExit, match="gbrt: training is not implemented yet"):
+        train.run(cfg, _args("gbrt", refresh=False))
+    with pytest.raises(SystemExit, match="rl: not trained"):
+        evaluate.run(cfg, _args("rl"))
+    with pytest.raises(SystemExit, match="blb: not implemented yet"):  # blb has nothing to fit
+        evaluate.run(cfg, _args("blb"))
+    with caplog.at_level(logging.INFO):
+        train.run(cfg, _args(refresh=False))
+    assert "skipping gbrt" in caplog.text and "skipping rl" in caplog.text
+    assert "blb: nothing to train" in caplog.text
+    assert not list((tmp_path / "models").iterdir())  # a placeholder leaves nothing behind
+
+
+def test_walk_forward_carries_the_portfolio_across_test_years(
+    tmp_path: Path, panel: Path, monkeypatch: pytest.MonkeyPatch
+):
+    made = []
+
+    def make(spec: dict[str, Any], market: Market, fold: Fold, path: Path) -> models.Provider:
+        made.append((fold.year, len(market.dates) == fold.valid.stop, path.name))
+        return equal_weight.make(spec, market, fold, path)
+
+    monkeypatch.setitem(models.REGISTRY, "fake", models.Model(make))
+    cfg = _cfg(tmp_path, fake={})
+    cfg["window"]["start"] = "2020-01-15"  # not a rebalance day: the record still starts invested
+    daily, weights = evaluate.walk_forward(cfg, mkt.load(cfg), "fake")
+    assert made == [(2020, True, "2020"), (2021, True, "2021")]  # one provider per test year
+    assert daily.index[0] == pd.Timestamp("2020-01-15") and daily.index[-1].year == 2021
+    assert daily.index.is_monotonic_increasing and daily.index.is_unique
+    assert daily["turnover"].iloc[0] == pytest.approx(1)  # the one full purchase
+    assert daily["invested"].iloc[1:].min() == pytest.approx(1)  # never sold at the year boundary
+    assert 0 < daily["turnover"].loc["2021-01-01":].iloc[0] < 0.1  # January: a drift rebalance
+    assert weights.index[0] == daily.index[0] and weights.shape[1] == 4
+
+
+def test_eval_tracks_each_model_and_report_shows_its_latest_run(
+    tmp_path: Path,
+    panel: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    # ponytail: MLflow's file store, which needs this opt-in since 3.x; a fresh sqlite store
+    # (what eval.yaml uses) runs its migrations and costs 7 s. Switch if the file store goes.
+    monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
+    cfg = _cfg(tmp_path, gbrt={}, blb={})
+    with caplog.at_level(logging.WARNING):
+        evaluate.run(cfg, _args())
+    assert "skipping gbrt" in caplog.text and "skipping blb" in caplog.text
+    evaluate.run(cfg, _args())  # a second run reuses the experiment
+    out = tmp_path / "report.csv"
+    report.run(cfg, argparse.Namespace(experiment=None, out=str(out)))
+    table = pd.read_csv(out)
+    assert table["model"].tolist() == ["equal_weight", "index_buy_hold"]  # one row per model
+    assert table["window"].tolist() == ["2020-01-01..2022-01-01"] * 2
+    days = len(pd.bdate_range("2020-01-01", "2021-12-31"))
+    assert table["sharpe"].notna().all()
+    assert table["avg_turnover"].iloc[1] == pytest.approx(252 / days)  # the one purchase
+    assert len(list((tmp_path / "artifacts").rglob("daily.parquet"))) == 4  # not in ./mlruns
+    assert len(list((tmp_path / "artifacts").rglob("weights.parquet"))) == 2  # models only

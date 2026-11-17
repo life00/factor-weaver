@@ -1,0 +1,27 @@
+"""Shared portfolio construction of the optimizer benchmarks: one covariance estimator and
+one optimizer, so these models differ only in their expected returns."""
+
+import numpy as np
+
+from factor_weaver.engine.market import YEAR
+
+
+def covariance(returns: np.ndarray) -> np.ndarray:
+    """Annualized Ledoit-Wolf shrinkage covariance of complete daily returns [T, n]."""
+    from sklearn.covariance import LedoitWolf  # lazy: slow import
+
+    return LedoitWolf().fit(returns).covariance_ * YEAR
+
+
+def tangency(mu: np.ndarray, cov: np.ndarray, rf: float, cap: float) -> np.ndarray:
+    """Long-only max-Sharpe (tangency) weights with a per-name cap, annualized inputs.
+
+    Max-Sharpe always, no fallback objective: when no asset beats `rf` or the cap cannot be
+    met, PyPortfolioOpt raises and the run stops.
+    """
+    from pypfopt import EfficientFrontier  # lazy: slow import
+
+    frontier = EfficientFrontier(mu, cov, weight_bounds=(0, cap))
+    frontier.max_sharpe(risk_free_rate=rf)
+    w = np.clip(frontier.weights, 0, None)  # solver noise below zero
+    return w / w.sum()

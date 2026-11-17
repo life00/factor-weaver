@@ -1,21 +1,20 @@
-# Per-model params (PLAN.md section 5, docs/models.md)
-equal_weight: {}
-index_buy_hold: {}
-mean_variance:
-  lookback_days: 1260 # rolling window (5y daily)
-  weight_cap: 0.10 # long-only, per-name cap
-ml_forecast: # Gu-Kelly-Xiu GBRT + Ma et al. MV pipeline
-  horizon: M
-  refit: Y # annual refit (GKX cadence)
-  grid: {} # depth/shrinkage/trees — GKX Internet Appendix Table A.5 values at implementation
-  weight_cap: 0.10
-black_litterman: # Kolm & Ritter (2021) BLB; derivation Kolm & Ritter (2017)
-  factors: [momentum, value, quality, sentiment, attention]
-  prior: data-driven # xi = expanding mean of OLS factor returns; V = factor covariance
-  view_uncertainty: diag_v # Omega = diag(v_ii), paper eq. 24
-  risk_aversion: null # delta, paper eq. 29
-  winsorize: null # D floor at implementation
-  weight_cap: 0.10
-rl:
-  rebalance: D # native daily cadence
-  checkpoint: null # trained policy path; eval rl default (--checkpoint overrides)
+# Models to train and evaluate (docs/models.md). Each entry is one run, named by its key;
+# `model` names the implementation in models.REGISTRY and defaults to the key. An entry may
+# override the engine's `rebalance` (eval.yaml). The S&P 500 reference (index_buy_hold) is
+# not a model and needs no entry.
+models:
+  equal_weight: {}
+  mean_variance:
+    lookback_days: 1260 # rolling window (5y daily)
+    min_history: 252 # returns a stock needs in the window to be eligible, else weight 0
+  gbrt: # gradient-boosted regression trees: Gu-Kelly-Xiu forecasts + Ma et al. MV step (placeholder)
+    grid: {} # depth/shrinkage/trees — GKX Internet Appendix Table A.5 values at implementation
+  blb: # Black-Litterman-Bayes: Kolm & Ritter (2021), derivation Kolm & Ritter (2017) (placeholder)
+    factors: [momentum, value, quality, sentiment, attention]
+    prior: data-driven # xi = expanding mean of OLS factor returns; V = factor covariance
+    view_uncertainty: diag_v # Omega = diag(v_ii), paper eq. 24
+    risk_aversion: null # delta, paper eq. 29
+    winsorize: null # D floor at implementation
+  rl: # the thesis model (placeholder)
+    rebalance: D # native daily cadence
+    seed: 0

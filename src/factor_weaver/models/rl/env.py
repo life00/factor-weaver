@@ -1,6 +1,9 @@
-"""Gymnasium trading environment.
+"""Gymnasium trading environment. Placeholder (todo.md).
 
-Daily steps, dynamic top-50 universe (quarter-boundary exits to risk-free,
-delistings per docs/methodology.md), transaction costs (fees_bps from
-config/eval.yaml), Sharpe-oriented reward. See docs/methodology.md.
+A thin loop over the shared accounting, so training pays exactly what evaluation pays: one
+step is engine.backtest.rebalance at today's close, then mark and net of the next day.
+Daily steps on the dynamic top-50 universe; a holding that leaves the universe or is
+delisted is sold to zero-interest cash at its last price. Observation: Market.x of today's
+members, the weights held, the member mask. Action: weights on the simplex, capped at
+<weight_cap>. Reward: Sharpe-oriented, net of costs (todo.md).
 """

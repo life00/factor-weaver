@@ -6,11 +6,10 @@ from typing import Any
 
 from rich.table import Table
 
+from factor_weaver.eval.metrics import METRICS
 from factor_weaver.output import out
 
 log = logging.getLogger(__name__)
-
-METRICS = ("cagr", "volatility", "sharpe", "sortino", "max_drawdown", "calmar", "avg_turnover")
 
 
 def add_arguments(sub: Any) -> None:
@@ -38,13 +37,18 @@ def run(cfg: dict[str, Any], args: argparse.Namespace) -> None:
     if runs.empty:
         log.warning("no eval runs in experiment '%s'", experiment)
         return
-    id_col = "tags.model" if "tags.model" in runs.columns else "run_id"
+    # the latest run of each model per evaluation window; windows are not comparable
+    keys = ["tags.window", "tags.model"]
+    runs = runs.sort_values("start_time").drop_duplicates(keys, keep="last")
     metric_cols = [f"metrics.{m}" for m in METRICS if f"metrics.{m}" in runs.columns]
-    table = runs[[id_col, *metric_cols]].copy()
-    table.columns = ["model", *(c.removeprefix("metrics.") for c in metric_cols)]
+    table = runs.sort_values(["tags.window", "start_time"])[[*keys, *metric_cols]]
+    table.columns = ["window", "model", *(c.removeprefix("metrics.") for c in metric_cols)]
     if args.out:
         table.to_csv(args.out, index=False)
-    rich_table = Table(*(col.replace("_", " ") for col in table.columns))
-    for _, row in table.iterrows():
-        rich_table.add_row(*(_label(value) for value in row))
-    out.print(rich_table)
+    for window, block in table.groupby("window", sort=False):
+        rich_table = Table(title=f"test window {window}")
+        for col in block.columns[1:]:
+            rich_table.add_column(col.replace("_", " "), no_wrap=col == "model")
+        for _, row in block.iterrows():
+            rich_table.add_row(*(_label(value) for value in row.iloc[1:]))
+        out.print(rich_table)

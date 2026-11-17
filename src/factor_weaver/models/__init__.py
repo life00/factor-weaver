@@ -1,45 +1,112 @@
-"""Weight-provider models: everything producing portfolio weights.
+"""Weight-producing models: the contract, the registry, and where fitted state lives.
 
-A model is a pure function (t, universe members, panel history <= t) ->
-weights (dict ric -> weight, sum = 1, long-only; cash is engine-only), evaluated
-through the shared engine in eval/backtest.py so accounting (costs, dynamic
-universe, delistings) is identical for benchmarks and the RL policy alike.
-See PLAN.md and docs/models.md.
+A model is `make`, which builds the weight provider for one walk-forward fold (used by
+`eval`), plus an optional `fit`, which learns from the fold's training and validation years
+and saves the result under the fold directory (run by `train`). Both receive a market that
+ends on the last validation day, so the test year is out of reach.
+
+A provider maps (market up to today, weights held) to target weights over Market.assets:
+long-only, summing to 1, on today's members only, at most <weight_cap> each. Cash is
+engine-only. Every model goes through engine/backtest.py, so costs, universe exits and
+delistings are identical for the benchmarks and the RL policy.
 """
 
-from functools import partial
-from typing import Any, Callable
+import json
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
-import pandas as pd
+import numpy as np
 
-from factor_weaver.models import black_litterman, mean_variance, ml_forecast, simple
+from factor_weaver.engine import market
+from factor_weaver.engine.market import Market
+from factor_weaver.eval.folds import Fold
+from factor_weaver.models.benchmarks import blb, equal_weight, gbrt, mean_variance
 
-Provider = Callable[[pd.Timestamp, list[str], pd.DataFrame], dict[str, float]]
+log = logging.getLogger(__name__)
 
-
-def _rl(cfg: dict[str, Any]) -> Provider:
-    """RL provider factory (lazy: torch is a Phase 3 dependency)."""
-    from factor_weaver.models.rl import policy
-
-    return partial(policy.policy, cfg)
-
-
-# CLI name -> factory(cfg) -> weight-provider. Order defines the `eval` default.
-REGISTRY: dict[str, Callable[[dict[str, Any]], Provider]] = {
-    "equal_weight": lambda cfg: simple.equal_weight,
-    "index_buy_hold": lambda cfg: simple.index_buy_hold,
-    "mean_variance": lambda cfg: mean_variance.mean_variance,
-    "ml_forecast": lambda cfg: ml_forecast.ml_forecast,
-    "black_litterman": lambda cfg: black_litterman.black_litterman,
-    "rl": _rl,
-}
+Provider = Callable[[Market, np.ndarray], np.ndarray]
 
 
-def _train_rl(cfg: dict[str, Any], args: Any) -> None:
+@dataclass(frozen=True)
+class Model:
+    make: Callable[[dict[str, Any], Market, Fold, Path], Provider]
+    fit: Callable[[dict[str, Any], Market, Fold, Path], None] | None = None
+
+
+def _rl_make(*args: Any) -> Provider:
+    from factor_weaver.models.rl import policy  # lazy: torch comes with the RL model
+
+    return policy.make(*args)
+
+
+def _rl_fit(*args: Any) -> None:
     from factor_weaver.models.rl import ppo
 
-    ppo.train(cfg, args)
+    ppo.fit(*args)
 
 
-# CLI name -> trainer(cfg, args); the RL policy is the only trainable model today.
-TRAINERS: dict[str, Callable[[dict[str, Any], Any], None]] = {"rl": _train_rl}
+# implementation name -> model. <models> in config/models.yaml lists what is run.
+REGISTRY: dict[str, Model] = {
+    "equal_weight": Model(equal_weight.make),
+    "mean_variance": Model(mean_variance.make),
+    "gbrt": Model(gbrt.make, gbrt.fit),
+    "blb": Model(blb.make),
+    "rl": Model(_rl_make, _rl_fit),
+}
+ENGINE = ("fees_bps", "weight_cap", "no_trade_band", "rebalance")  # shared settings in eval.yaml
+
+
+def select(cfg: dict[str, Any], names: list[str], also: tuple[str, ...] = ()) -> list[str]:
+    """The names to run: the given ones, else every <models> entry followed by `also`."""
+    available = [*cfg["models"], *also]
+    unknown = [n for n in names if n not in available]
+    if unknown:
+        raise SystemExit(f"unknown model '{unknown[0]}'; available: {', '.join(available)}")
+    return list(names) or available
+
+
+def skip(name: str, named: bool, why: str) -> None:
+    """A model that cannot run: an error when it was asked for by name, else a warning."""
+    if named:
+        raise SystemExit(f"{name}: {why}")
+    log.warning("skipping %s: %s", name, why)
+
+
+def spec(cfg: dict[str, Any], name: str) -> dict[str, Any]:
+    """The shared engine settings overlaid with the model's own <models.name> entry."""
+    return {k: cfg[k] for k in ENGINE} | (cfg["models"].get(name) or {})
+
+
+def get(cfg: dict[str, Any], name: str) -> Model:
+    """The implementation behind a <models> entry: its `model` key, by default its own name."""
+    impl = spec(cfg, name).get("model", name)
+    if impl not in REGISTRY:
+        raise SystemExit(f"{name}: no model '{impl}'; registered: {', '.join(REGISTRY)}")
+    return REGISTRY[impl]
+
+
+def state(cfg: dict[str, Any], name: str) -> dict[str, Any]:
+    """What a fitted fold depends on: the panel, the model's spec and the fold scheme."""
+    return {
+        "panel": market.fingerprint(cfg),
+        "spec": spec(cfg, name),
+        "walk_forward": cfg["walk_forward"],
+    }
+
+
+def saved(path: Path) -> dict[str, Any] | None:
+    """The state a fold directory was fitted with, None when it has none."""
+    file = path / "state.json"
+    return json.loads(file.read_text()) if file.exists() else None
+
+
+def ready(cfg: dict[str, Any], name: str, years: range) -> bool:
+    """Every fold of a trainable model is fitted with the current panel and config."""
+    dirs = [Path(cfg["models_out"]) / name / str(year) for year in years]
+    if not all((d / "done").exists() for d in dirs):
+        return False
+    want = state(cfg, name)
+    return all(saved(d) == want for d in dirs)

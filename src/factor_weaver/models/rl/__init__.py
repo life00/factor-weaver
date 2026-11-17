@@ -1,3 +1,5 @@
-"""RL model: training machinery (env, model, ppo) + weight-provider adapter (policy).
-See docs/methodology.md for the training design and PLAN.md section 5.6.
+"""RL model, the thesis model. Placeholder: interfaces only (todo.md).
+
+Training machinery (env, model, ppo) plus the adapter that turns a trained policy into a
+weight provider (policy). See docs/methodology.md for the design.
 """
