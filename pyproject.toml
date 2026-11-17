@@ -26,7 +26,13 @@ dependencies = [
 factor-weaver = "factor_weaver.cli:main"
 
 [dependency-groups]
-dev = ["duckdb>=1.5", "pytest>=8"]
+dev = [
+    "duckdb>=1.5",
+    "ipykernel>=7.3.0",
+    "matplotlib>=3.8",
+    "nbclient>=0.11.0",
+    "pytest>=8",
+]
 
 [tool.ruff]
 line-length = 100

@@ -1,0 +1,177 @@
+---
+title: Explore panel
+jupyter: python3
+---
+
+Member-day panel (`build/panel.py`): `data/interim/panel.parquet` (`align`, raw, NaN kept) and `data/processed/panel.parquet` (`clean`, ranked to [-1, 1], NaN -> 0, `*_n` model inputs).
+
+```{python}
+import os
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+while not (Path.cwd() / "config" / "data.yaml").exists() and Path.cwd().parent != Path.cwd():
+    os.chdir("..")
+
+from factor_weaver.data.build.panel import FEATURES, MARKET, RANKED
+
+raw = pd.read_parquet("data/interim/panel.parquet")
+proc = pd.read_parquet("data/processed/panel.parquet")
+COLS = ["close", "ret", *MARKET, *FEATURES]
+INPUTS = [*RANKED, "ret_n", "fund_date_n", "rf_n", "mkt_ret_n", "vix_n"]
+
+# ret_next: the member's return over the next trading day (NaN when not a member then)
+days = pd.DatetimeIndex(sorted(raw["date"].unique()))
+prev = pd.Series(days[:-1], index=days[1:])
+nxt = raw[["date", "ric", "ret"]].assign(date=raw["date"].map(prev)).rename(columns={"ret": "ret_next"})
+raw = raw.merge(nxt, on=["date", "ric"], how="left")
+proc["ret_next"] = raw["ret_next"].to_numpy()  # same rows in the same order
+
+
+def heatmap(c):
+    fig, ax = plt.subplots(figsize=(0.55 * c.shape[1] + 2, 0.4 * c.shape[0] + 1))
+    im = ax.imshow(c, cmap="RdBu_r", vmin=-1, vmax=1)
+    ax.set_xticks(range(c.shape[1]), c.columns, rotation=90)
+    ax.set_yticks(range(c.shape[0]), c.index)
+    for (i, j), v in np.ndenumerate(c.to_numpy()):
+        ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=7, color="w" if abs(v) > 0.6 else "k")
+    fig.colorbar(im, ax=ax, shrink=0.8)
+    plt.show()
+
+
+def ic(c):
+    """Mean, std and t-stat over dates of per-date correlations c (date x column)."""
+    return pd.DataFrame({"mean": c.mean(), "std": c.std(), "t": c.mean() / c.std() * c.count() ** 0.5})
+```
+
+## Interim
+
+### Preview
+
+```{python}
+raw.head()
+```
+
+### Shape
+
+```{python}
+members = raw.groupby("date").size()
+pd.Series({
+    "rows": len(raw),
+    "days": len(days),
+    "first": days[0].date(),
+    "last": days[-1].date(),
+    "members/day min": members.min(),
+    "members/day max": members.max(),
+    "duplicate (date, ric)": raw.duplicated(["date", "ric"]).sum(),
+})
+```
+
+### Summary
+
+```{python}
+x = raw[COLS]
+x.describe(percentiles=[0.001, 0.01, 0.5, 0.99, 0.999]).T.drop(columns="count").assign(
+    skew=x.skew(), kurt=x.kurt(), **{"NaN %": x.isna().mean() * 100}
+).round(4)
+```
+
+### NaN % by year
+
+```{python}
+x.isna().groupby(raw["date"].dt.year).mean().mul(100).round(1)
+```
+
+### Missing close
+
+```{python}
+raw.loc[raw["close"].isna()].groupby("ric")["date"].agg(["count", "min", "max"]).sort_values("count", ascending=False)
+```
+
+### Missing market
+
+```{python}
+raw.loc[raw[MARKET].isna().any(axis=1), ["date", *MARKET]].drop_duplicates()
+```
+
+### Outliers (|robust z| > 10)
+
+```{python}
+x = raw[["ret", *MARKET, *FEATURES]]  # close: price levels are not comparable across stocks
+z = (x - x.median()) / (1.4826 * (x - x.median()).abs().median())
+z.abs().gt(10).sum().sort_values(ascending=False)
+```
+
+### Extremes
+
+```{python}
+pd.DataFrame(
+    {f: raw.loc[z[f].abs().idxmax(), ["date", "ric", f]].set_axis(["date", "ric", "value"]) for f in FEATURES}
+).T.assign(z=z[FEATURES].abs().max().round(1))
+```
+
+## Market
+
+S&P 500 TR (from `mkt_ret`) and VIX; shaded: NBER recessions (FRED `USREC`).
+
+```{python}
+RECESSIONS = [("2001-04", "2001-11"), ("2008-01", "2009-06"), ("2020-03", "2020-04")]
+mkt = raw.groupby("date")[MARKET].first()
+fig, (a1, a2) = plt.subplots(2, 1, sharex=True, figsize=(10, 5))
+a1.plot(mkt["mkt_ret"].add(1).cumprod(), lw=0.8)
+a1.set(yscale="log", ylabel="S&P 500 TR (log)")
+a2.plot(mkt["vix"], lw=0.8)
+a2.set(ylabel="VIX")
+for a in (a1, a2):
+    for s, e in RECESSIONS:
+        a.axvspan(pd.Timestamp(s), pd.Timestamp(e) + pd.offsets.MonthEnd(), color="grey", alpha=0.3, lw=0)
+plt.show()
+```
+
+## Correlation
+
+### Features
+
+Cross-sectional Spearman, mean over dates.
+
+```{python}
+cs = raw.groupby("date")[[*FEATURES, "ret", "ret_next"]].corr("spearman")
+heatmap(cs.groupby(level=1).mean().loc[FEATURES, FEATURES])
+```
+
+### Features vs market
+
+Pooled Spearman.
+
+```{python}
+heatmap(raw[[*FEATURES, *MARKET]].corr("spearman").loc[FEATURES, MARKET])
+```
+
+## Processed
+
+### Inputs
+
+```{python}
+src = [c.removesuffix("_n") for c in INPUTS]  # interim column behind each input
+pd.DataFrame({
+    "min": proc[INPUTS].min(),
+    "max": proc[INPUTS].max(),
+    "mean": proc[INPUTS].mean(),
+    "% NaN in interim": raw[src].isna().mean().mul(100).set_axis(INPUTS),
+    "% zero": proc[INPUTS].eq(0).mean().mul(100),
+}).round(3)
+```
+
+## Information coefficient
+
+Per-date Spearman of each feature at t with `ret_next` (return over t+1); interim vs processed.
+
+```{python}
+cols = [*RANKED, "ret_n", "fund_date_n"]
+raw_c = cs.xs("ret_next", level=1)[[c.removesuffix("_n") for c in cols]].set_axis(cols, axis=1)
+proc_c = proc.groupby("date")[[*cols, "ret_next"]].corr("spearman").xs("ret_next", level=1)[cols]
+pd.concat({"interim": ic(raw_c), "processed": ic(proc_c)}, axis=1).round(3)
+```
