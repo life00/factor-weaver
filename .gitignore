@@ -6,5 +6,6 @@ __pycache__/
 experiments/
 .pytest_cache/
 .venv/
+.envrc
 .env
 notebooks/.ipynb_checkpoints/
