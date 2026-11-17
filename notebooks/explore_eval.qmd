@@ -1,0 +1,232 @@
+---
+title: Explore evaluation
+jupyter: python3
+---
+
+Out-of-sample records of `factor-weaver eval`: the latest MLflow run of each model (`tags.kind = 'eval'`) in the test window of `config/eval.yaml`, with its `daily.parquet` (net `ret`, `turnover`, `cost`, `invested`) and, for models that trade, `weights.parquet` (weights after each trade). Models are found automatically: a newly evaluated model appears without edits here.
+
+```{python}
+import os
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import mlflow
+import numpy as np
+import pandas as pd
+
+while not (Path.cwd() / "config" / "data.yaml").exists() and Path.cwd().parent != Path.cwd():
+    os.chdir("..")
+
+from factor_weaver import config
+from factor_weaver.engine.market import YEAR
+from factor_weaver.eval.metrics import METRICS, metrics
+
+cfg = config.load("data", "eval")
+WINDOW = f"{cfg['window']['start']}..{cfg['window']['end']}"
+REFERENCE = "index_buy_hold"
+
+mlflow.set_tracking_uri(cfg["mlflow"]["tracking_uri"])
+runs = mlflow.search_runs(experiment_names=[cfg["mlflow"]["experiment"]], filter_string="tags.kind = 'eval'")
+runs = runs[runs["tags.window"] == WINDOW].sort_values("start_time").drop_duplicates("tags.model", keep="last")
+runs = runs.set_index("tags.model")
+MODELS = sorted(runs.index, key=lambda m: m == REFERENCE)  # eval order, reference last
+runs = runs.loc[MODELS]
+
+
+def artifact(model, name):
+    """An artifact of the model's run as a DataFrame, None when the run has none."""
+    files = {f.path for f in mlflow.artifacts.list_artifacts(run_id=runs.at[model, "run_id"])}
+    if name not in files:
+        return None
+    return pd.read_parquet(mlflow.artifacts.download_artifacts(run_id=runs.at[model, "run_id"], artifact_path=name))
+
+
+daily = {m: artifact(m, "daily.parquet") for m in MODELS}
+weights = {m: w for m in MODELS if (w := artifact(m, "weights.parquet")) is not None}
+ret = pd.DataFrame({m: d["ret"] for m, d in daily.items()})
+rf = pd.read_parquet("data/processed/panel.parquet", columns=["date", "rf"]).groupby("date")["rf"].first().reindex(ret.index)
+wealth = (1 + ret).cumprod()
+year = ret.index.year
+
+PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
+COLOR = dict(zip([m for m in MODELS if m != REFERENCE], PALETTE)) | {REFERENCE: "#615d55"}
+RECESSIONS = [("2020-03", "2020-04")]  # NBER (FRED USREC) inside the test window
+plt.rcParams.update({"axes.spines.top": False, "axes.spines.right": False, "axes.xmargin": 0, "legend.frameon": False})
+
+
+def legend(ax):
+    """One row above the plot, clear of the data."""
+    ax.legend(ncols=min(len(MODELS), 4), loc="lower left", bbox_to_anchor=(0, 1))
+
+
+def recessions(ax):
+    for s, e in RECESSIONS:
+        ax.axvspan(pd.Timestamp(s), pd.Timestamp(e) + pd.offsets.MonthEnd(), color="grey", alpha=0.2, lw=0)
+
+
+def heatmap(c, fmt):
+    """Annotated model x year table, diverging around 0."""
+    fig, ax = plt.subplots(figsize=(10, 0.45 * c.shape[0] + 1.2))
+    v = np.nanmax(np.abs(c.to_numpy()))
+    im = ax.imshow(c, cmap="RdBu", vmin=-v, vmax=v, aspect="auto")
+    ax.set_xticks(range(c.shape[1]), c.columns)
+    ax.set_yticks(range(c.shape[0]), c.index)
+    for (i, j), x in np.ndenumerate(c.to_numpy()):
+        ax.text(j, i, fmt.format(x), ha="center", va="center", fontsize=8, color="w" if abs(x) > 0.6 * v else "k")
+    fig.colorbar(im, ax=ax, shrink=0.8)
+    plt.show()
+```
+
+## Runs
+
+Provenance of the compared runs: different `git` or `panel` values mean the records are not from the same code or data.
+
+```{python}
+params = [c for c in runs.columns if c.startswith("params.")]
+runs[["start_time", "tags.git", "tags.panel", *params]].rename(columns=lambda c: c.split(".", 1)[-1]).rename_axis("model")
+```
+
+## Metrics
+
+As logged by `eval` (`eval/metrics.py`); best per column in bold.
+
+```{python}
+table = runs[[f"metrics.{m}" for m in METRICS]].rename(columns=lambda c: c.removeprefix("metrics.")).rename_axis("model")
+LOWER = ["volatility", "avg_turnover"]  # lower is better; max_drawdown is negative, so higher is better
+table.style.format("{:.3f}").format("{:.2%}", subset=["cagr", "volatility", "max_drawdown"]).highlight_max(
+    subset=table.columns.drop(LOWER), props="font-weight: bold"
+).highlight_min(subset=LOWER, props="font-weight: bold")
+```
+
+## Wealth
+
+Growth of $1 after costs (log); shaded: NBER recessions.
+
+```{python}
+fig, ax = plt.subplots(figsize=(10, 5))
+for m in MODELS:
+    ax.plot(wealth[m], lw=1, color=COLOR[m], label=m)
+    ax.annotate(f"{wealth[m].iloc[-1]:.2f}", (wealth.index[-1], wealth[m].iloc[-1]), xytext=(4, 0),
+                textcoords="offset points", va="center", fontsize=8)
+recessions(ax)
+ax.set(yscale="log", ylabel="Wealth (log)")
+ax.yaxis.set_major_formatter("{x:g}")
+ax.yaxis.set_minor_formatter("{x:g}")
+legend(ax)
+plt.show()
+```
+
+## Drawdown
+
+Fall of wealth below its running peak.
+
+```{python}
+fig, ax = plt.subplots(figsize=(10, 4))
+for m in MODELS:
+    ax.plot(wealth[m] / wealth[m].cummax() - 1, lw=1, color=COLOR[m], label=m)
+recessions(ax)
+ax.yaxis.set_major_formatter("{x:.0%}")
+ax.set(ylabel="Drawdown")
+legend(ax)
+plt.show()
+```
+
+## Rolling Sharpe
+
+Over the past year (252 trading days), on returns in excess of `rf`.
+
+```{python}
+ex = ret.sub(rf, axis=0)
+rolling = ex.rolling(YEAR).mean() / ex.rolling(YEAR).std() * np.sqrt(YEAR)
+fig, ax = plt.subplots(figsize=(10, 4))
+for m in MODELS:
+    ax.plot(rolling[m], lw=1, color=COLOR[m], label=m)
+ax.axhline(0, color="#615d55", lw=0.6)
+ax.set(ylabel="Sharpe (1y)")
+legend(ax)
+plt.show()
+```
+
+## Calendar years
+
+Each test year is one walk-forward fold.
+
+### Return
+
+```{python}
+heatmap(ret.add(1).groupby(year).prod().sub(1).T * 100, "{:.1f}")
+```
+
+### Sharpe
+
+```{python}
+sharpe = pd.DataFrame({
+    y: {m: metrics(daily[m].loc[str(y)], rf.loc[str(y)].to_numpy())["sharpe"] for m in MODELS}
+    for y in np.unique(year)
+})
+heatmap(sharpe, "{:.2f}")
+```
+
+## Risk and return
+
+```{python}
+fig, ax = plt.subplots(figsize=(6, 4.5))
+for m in MODELS:
+    ax.scatter(table.at[m, "volatility"], table.at[m, "cagr"], s=60, color=COLOR[m], edgecolor="white", zorder=3)
+    ax.annotate(m, (table.at[m, "volatility"], table.at[m, "cagr"]), xytext=(6, 0), textcoords="offset points",
+                va="center", fontsize=8)
+ax.margins(0.2)
+ax.xaxis.set_major_formatter("{x:.1%}")
+ax.yaxis.set_major_formatter("{x:.1%}")
+ax.set(xlabel="Volatility (annual)", ylabel="CAGR")
+plt.show()
+```
+
+## Trading
+
+Value traded and costs paid per year, as a fraction of wealth (forced sales of leavers included).
+
+```{python}
+turnover = pd.DataFrame({m: d["turnover"] for m, d in daily.items()}).groupby(year).sum()
+cost = pd.DataFrame({m: d["cost"] for m, d in daily.items()}).groupby(year).sum()
+fig, (a1, a2) = plt.subplots(2, 1, sharex=True, figsize=(10, 6))
+width = 0.8 / len(MODELS)
+for i, m in enumerate(MODELS):
+    x = turnover.index + (i - (len(MODELS) - 1) / 2) * width
+    a1.bar(x, turnover[m], width * 0.9, color=COLOR[m], label=m)
+    a2.bar(x, cost[m] * 1e4, width * 0.9, color=COLOR[m])
+a1.set(ylabel="Turnover (x wealth)")
+a2.set(ylabel="Cost (bps of wealth)", xticks=turnover.index)
+legend(a1)
+plt.show()
+```
+
+## Holdings
+
+Weights right after each trade.
+
+### Concentration
+
+Names held and effective number of names (1 / sum of squared weights).
+
+```{python}
+fig, (a1, a2) = plt.subplots(2, 1, sharex=True, figsize=(10, 5))
+for m, w in weights.items():
+    a1.step(w.index, (w > 0).sum(axis=1), where="post", lw=1, color=COLOR[m], label=m)
+    a2.step(w.index, 1 / (w**2).sum(axis=1), where="post", lw=1, color=COLOR[m])
+a1.set(ylabel="Names held", ylim=(0, None))
+a2.set(ylabel="Effective N", ylim=(0, None))
+legend(a1)
+plt.show()
+```
+
+### Top names
+
+Mean weight after trades, ten largest per model.
+
+```{python}
+pd.concat(
+    {m: w.mean().nlargest(10).round(3).reset_index().set_axis(["ric", "weight"], axis=1) for m, w in weights.items()},
+    axis=1,
+)
+```
