@@ -92,16 +92,16 @@ def test_train_fits_each_fold_once_resumes_and_never_reuses_a_stale_fit(
 def test_placeholders_error_when_named_and_are_skipped_otherwise(
     tmp_path: Path, panel: Path, caplog: pytest.LogCaptureFixture
 ):
-    cfg = _cfg(tmp_path, gbrt={}, blb={}, rl={})
-    with pytest.raises(SystemExit, match="gbrt: training is not implemented yet"):
-        train.run(cfg, _args("gbrt", refresh=False))
+    cfg = _cfg(tmp_path, blb={}, rl={})
+    with pytest.raises(SystemExit, match="rl: training is not implemented yet"):
+        train.run(cfg, _args("rl", refresh=False))
     with pytest.raises(SystemExit, match="rl: not trained"):
         evaluate.run(cfg, _args("rl"))
     with pytest.raises(SystemExit, match="blb: not implemented yet"):  # blb has nothing to fit
         evaluate.run(cfg, _args("blb"))
     with caplog.at_level(logging.INFO):
         train.run(cfg, _args(refresh=False))
-    assert "skipping gbrt" in caplog.text and "skipping rl" in caplog.text
+    assert "skipping rl" in caplog.text
     assert "blb: nothing to train" in caplog.text
     assert not list((tmp_path / "models").iterdir())  # a placeholder leaves nothing behind
 

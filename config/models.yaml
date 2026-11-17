@@ -7,8 +7,13 @@ models:
   mean_variance:
     lookback_days: 1260 # rolling window (5y daily)
     min_history: 252 # returns a stock needs in the window to be eligible, else weight 0
-  gbrt: # gradient-boosted regression trees: Gu-Kelly-Xiu forecasts + Ma et al. MV step (placeholder)
-    grid: {} # depth/shrinkage/trees — GKX Internet Appendix Table A.5 values at implementation
+  gbrt: # GKX GBRT+H forecasts (Internet Appendix Alg. 4, Table A.5) into the shared tangency
+    depth: [1, 2] # tree depth L
+    learning_rate: [0.01, 0.1] # step nu
+    trees: 1000 # max number of trees B; B chosen on validation with staged predictions
+    huber_quantile: 0.999 # Huber xi
+    lookback_days: 1260 # covariance window, as mean_variance
+    min_history: 252
   blb: # Black-Litterman-Bayes: Kolm & Ritter (2021), derivation Kolm & Ritter (2017) (placeholder)
     factors: [momentum, value, quality, sentiment, attention]
     prior: data-driven # xi = expanding mean of OLS factor returns; V = factor covariance

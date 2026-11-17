@@ -1,5 +1,7 @@
 """Walk-forward folds, the model contract and the basic benchmarks (synthetic)."""
 
+import dataclasses
+import json
 from pathlib import Path
 
 import numpy as np
@@ -8,9 +10,10 @@ import pytest
 
 from factor_weaver import config, models
 from factor_weaver.engine import backtest
+from factor_weaver.engine import market as mkt
 from factor_weaver.eval import folds
 from factor_weaver.eval.folds import Fold
-from factor_weaver.models.benchmarks import equal_weight, mean_variance, optimize
+from factor_weaver.models.benchmarks import equal_weight, gbrt, mean_variance, optimize
 
 CFG = {
     "window": {"start": "2013-01-01", "end": "2026-01-01"},
@@ -83,3 +86,44 @@ def test_spec_overlays_the_model_entry_and_every_entry_is_registered():
     assert models.spec(cfg, "index_buy_hold") == engine  # the reference has no entry
     for name in cfg["models"]:
         assert models.get(cfg, name) is models.REGISTRY[name]
+
+
+def _with_inputs(market, x, rf=0.0):
+    t = len(market.dates)
+    return dataclasses.replace(
+        market, x=np.asarray(x, np.float32), inputs=("a", "b")[: x.shape[2]], rf=np.full(t, rf)
+    )
+
+
+def test_gbrt_targets_are_excess_returns_to_the_next_rebalance_inside_the_segment(toy_market):
+    ret = np.full((70, 2), 0.01)  # Jan-Apr 2020 business days
+    market = toy_market(ret)
+    starts = np.flatnonzero(mkt.schedule(market.dates, "M"))  # Jan, Feb, Mar, Apr
+    ret[starts[1] + 5 :, 1] = np.nan  # S1 delisted after 4 Feb returns: then cash
+    market = _with_inputs(toy_market(ret, np.ones((70, 2), bool)), np.ones((70, 2, 1)), 0.001)
+    x, y, horizon = gbrt.samples(market, range(starts[3]), "M")
+    jan, feb = starts[1] - starts[0], starts[2] - starts[1]
+    assert len(x) == len(y) == 4  # Jan and Feb; Mar ends on Apr's first day, outside the segment
+    assert y == pytest.approx(
+        [1.01**jan - 1.001**jan] * 2 + [1.01**feb - 1.001**feb, 1.01**4 - 1.001**feb]
+    )
+    assert horizon == (jan + feb) / 2
+
+
+def test_gbrt_fits_on_training_tunes_on_validation_and_feeds_the_tangency(toy_market, tmp_path):
+    rng = np.random.default_rng(2)
+    t, n = 750, 30  # three years of business days from 2020
+    signal = rng.uniform(-1, 1, n)
+    ret = 0.0005 + 0.001 * signal + rng.normal(0, 0.01, (t, n))
+    x = np.broadcast_to(np.stack([signal, rng.uniform(-1, 1, n)], 1), (t, n, 2))
+    market = _with_inputs(toy_market(ret), x)
+    fold = Fold(2023, range(0, 500), range(500, t), range(0))
+    spec = {
+        "rebalance": "M", "depth": [1], "learning_rate": [0.1], "trees": 20,
+        "huber_quantile": 0.999, "lookback_days": 250, "min_history": 100, "weight_cap": 0.1,
+    }  # fmt: skip
+    gbrt.fit(spec, market, fold, tmp_path)
+    tuning = json.loads((tmp_path / "tuning.json").read_text())
+    assert 1 <= tuning["chosen"]["trees"] <= 20 and tuning["rows"]["train"] > 0
+    w = gbrt.make(spec, market, fold, tmp_path)(market, np.zeros(n))
+    backtest.rebalance(np.zeros(n), w, market.member[-1], 0.1, 0.0)  # a valid target
