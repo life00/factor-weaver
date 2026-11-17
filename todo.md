@@ -16,7 +16,7 @@
   - [x] complete panel data file (date, ric, *features)
   - [x] what to do with companies which stop existing mid-quarter?
   - [x] perform data check and cleanup (if necessary): missing values, errors (outliers)
-  - [ ] exploratory data analysis: basic descriptive statistics, correlation, and standardization of variables
+  - [x] exploratory data analysis: basic descriptive statistics, correlation, and standardization of variables
   - [x] technical + fundamental features: consider reducing frequency
     - kept daily: windows already monthly-scale (Lewellen, GKX, Medhat); sentiment window 7 → 28 days
   - [x] train/test split: research the literature on optimal split strategy

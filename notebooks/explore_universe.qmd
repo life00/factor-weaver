@@ -3,20 +3,17 @@ title: Explore universe
 jupyter: python3
 ---
 
-Exploring the processed universe data:
-
-- `data/interim/universe.parquet`: dynamic top-50 S&P500 universe per quarter, one row per PermID; columns `quarter_end`, `ric`, `permid`, `ticker`, `delisted`, `marketcap`, `rank` (see `src/factor_weaver/data/build/universe.py`)
-
-Membership is reconstructed backwards from the current S&P500 snapshot using joiner/leaver events, deduplicated by PermID, and ranked by as-of market cap. Delisted RICs have no LSEG ticker; their ticker is the base RIC symbol (e.g. TWX) and `delisted=True`.
+Dynamic top-50 S&P 500 universe (`build/universe.py`): `data/interim/universe.parquet`, one row per quarter-end and PermID; delisted RICs use their base symbol as ticker.
 
 ```{python}
 import os
-import duckdb
 from pathlib import Path
+
+import duckdb
+import matplotlib.pyplot as plt
 
 while not (Path.cwd() / "config" / "data.yaml").exists() and Path.cwd().parent != Path.cwd():
     os.chdir("..")
-print(Path.cwd())
 ```
 
 ### Sample
@@ -25,6 +22,38 @@ print(Path.cwd())
 duckdb.sql("""
 select * from 'data/interim/universe.parquet' limit 10
 """)
+```
+
+### Market cap
+
+Members at each quarter-end snapshot, stacked by market cap; colored: the 8 companies with the largest peak share of the top-50 market cap.
+
+```{python}
+u = duckdb.sql("select quarter_end, permid, ticker, marketcap from 'data/interim/universe.parquet'").df()
+cap = u.pivot(index="quarter_end", columns="permid", values="marketcap").fillna(0) / 1e12
+share = u["marketcap"] / u.groupby("quarter_end")["marketcap"].transform("sum")
+co = u.assign(share=share).groupby("permid").agg(ticker=("ticker", "last"), first=("quarter_end", "min"), peak=("share", "max"))
+top = co.nlargest(8, "peak").sort_values(["first", "peak"], ascending=[True, False]).index
+rest = co.drop(top).sort_values("first").index
+colors = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
+
+fig, ax = plt.subplots(figsize=(10, 5))
+areas = ax.stackplot(
+    cap.index,
+    cap[[*top, *rest]].T,
+    colors=[*colors[: len(top)], *["#eeece8", "#e0ddd7"] * len(rest)],  # alternating grays
+    labels=[*co.loc[top, "ticker"], "other members", *["_"] * (len(rest) - 1)],
+    edgecolor="white",
+    linewidth=0.8,
+)
+for area in areas[len(top) :]:
+    area.set_linewidth(0)
+ax.plot(cap.index, cap.sum(axis=1), color="#615d55", lw=1)  # outer edge
+handles, labels = ax.get_legend_handles_labels()
+ax.legend(handles[::-1], labels[::-1], loc="upper left", frameon=False)
+ax.set(ylabel="Market cap ($ trillion)", xmargin=0, ymargin=0)
+ax.spines[["top", "right"]].set_visible(False)
+plt.show()
 ```
 
 ### Distinct permids / rics / tickers
