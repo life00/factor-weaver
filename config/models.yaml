@@ -12,6 +12,7 @@ models:
     learning_rate: [0.01, 0.1] # step nu
     trees: 1000 # max number of trees B; B chosen on validation with staged predictions
     huber_quantile: 0.999 # Huber xi
+    inputs: [price, technical, fundamental, behavioral] # INPUTS groups; no market group (gbrt.features)
     lookback_days: 1260 # covariance window, as mean_variance
     min_history: 252
   blb: # Black-Litterman-Bayes: Kolm & Ritter (2021), derivation Kolm & Ritter (2017) (placeholder)

@@ -135,10 +135,11 @@ flowchart LR
 
 ## gbrt — gradient-boosted regression trees
 
-- ML benchmark using the same feature stack as the RL model; tests whether RL adds value over supervised ML + optimization given an identical information set
+- ML benchmark on the RL model's stock-level features; tests whether RL adds value over supervised ML + optimization
 - replicates Gu, Kelly & Xiu (2020) GBRT+H (Algorithm 4, Internet Appendix B.2; hyperparameters Internet Appendix Table A.5); the forecasts replace the historical mean in the shared tangency
 - samples (`gbrt.samples`)
-  - one per member and rebalance day; inputs = all `Market.x` columns, already rank-normalized per date by `clean` (the GKX standardization)
+  - one per member and rebalance day; inputs = the `Market.x` columns of the `inputs` groups, already rank-normalized per date by `clean` (the GKX standardization)
+  - no market group (`rf_n`, `mkt_ret_n`, `vix_n`): the same for every stock on a day, so trees split on it to time the market and every member gets one forecast (the first fit did this in 12 of 13 folds), which the tangency cannot rank and which below rf stops the run; GKX use macro predictors only interacted with characteristics, never alone
   - target = the stock's return from the close of the rebalance day to the close of the next one, minus the risk-free return over the same days; days without a return after a delisting count as cash at 0%, as in the engine
   - a target must end inside its own segment (training or validation), so the last month of each is dropped
 - model: sklearn `GradientBoostingRegressor` = GKX Algorithm 4 (start from 0, depth-L trees on the loss gradient, step ν, no subsampling), Huber loss with ξ = the 99.9% quantile
@@ -150,8 +151,8 @@ flowchart LR
 - portfolio (`make`)
   - window and eligibility of `mean_variance` (`optimize.window`) and the shared Ledoit-Wolf `optimize.covariance`
   - μ = forecast × 252 / mean target length + rf, annualized like the covariance → shared `optimize.tangency`; no fallback when no forecast beats rf
-- config: `depth`, `learning_rate`, `trees`, `huber_quantile`, `lookback_days`, `min_history`
-- deviations: composites vs GKX's 94 characteristics and macro interactions; top-50 large-cap vs all CRSP; 3 vs 12 validation years; sklearn vs GKX's Bühlmann & Hothorn (2007) implementation, and sklearn re-sets the Huber threshold each stage; long-only tangency vs GKX's decile spreads; costs net (GKX gross)
+- config: `depth`, `learning_rate`, `trees`, `huber_quantile`, `inputs`, `lookback_days`, `min_history`
+- deviations: composites vs GKX's 94 characteristics; no macro predictors (GKX: 8, interacted with every characteristic); top-50 large-cap vs all CRSP; 3 vs 12 validation years; sklearn vs GKX's Bühlmann & Hothorn (2007) implementation, and sklearn re-sets the Huber threshold each stage; long-only tangency vs GKX's decile spreads; costs net (GKX gross)
 - GKX predictability is strongest in microcaps (Jo et al., 2026); the top-50 large-cap universe makes this a conservative test
 
 ## rl (placeholder)

@@ -91,7 +91,10 @@ def test_spec_overlays_the_model_entry_and_every_entry_is_registered():
 def _with_inputs(market, x, rf=0.0):
     t = len(market.dates)
     return dataclasses.replace(
-        market, x=np.asarray(x, np.float32), inputs=("a", "b")[: x.shape[2]], rf=np.full(t, rf)
+        market,
+        x=np.asarray(x, np.float32),
+        inputs=("momentum", "vix_n")[: x.shape[2]],
+        rf=np.full(t, rf),
     )
 
 
@@ -101,7 +104,7 @@ def test_gbrt_targets_are_excess_returns_to_the_next_rebalance_inside_the_segmen
     starts = np.flatnonzero(mkt.schedule(market.dates, "M"))  # Jan, Feb, Mar, Apr
     ret[starts[1] + 5 :, 1] = np.nan  # S1 delisted after 4 Feb returns: then cash
     market = _with_inputs(toy_market(ret, np.ones((70, 2), bool)), np.ones((70, 2, 1)), 0.001)
-    x, y, horizon = gbrt.samples(market, range(starts[3]), "M")
+    x, y, horizon = gbrt.samples(market, range(starts[3]), "M", [0])
     jan, feb = starts[1] - starts[0], starts[2] - starts[1]
     assert len(x) == len(y) == 4  # Jan and Feb; Mar ends on Apr's first day, outside the segment
     assert y == pytest.approx(
@@ -120,10 +123,12 @@ def test_gbrt_fits_on_training_tunes_on_validation_and_feeds_the_tangency(toy_ma
     fold = Fold(2023, range(0, 500), range(500, t), range(0))
     spec = {
         "rebalance": "M", "depth": [1], "learning_rate": [0.1], "trees": 20,
-        "huber_quantile": 0.999, "lookback_days": 250, "min_history": 100, "weight_cap": 0.1,
+        "inputs": ["technical"], "huber_quantile": 0.999,
+        "lookback_days": 250, "min_history": 100, "weight_cap": 0.1,
     }  # fmt: skip
     gbrt.fit(spec, market, fold, tmp_path)
     tuning = json.loads((tmp_path / "tuning.json").read_text())
     assert 1 <= tuning["chosen"]["trees"] <= 20 and tuning["rows"]["train"] > 0
+    assert gbrt.features(spec, market) == [0]  # momentum only: the market group is left out
     w = gbrt.make(spec, market, fold, tmp_path)(market, np.zeros(n))
     backtest.rebalance(np.zeros(n), w, market.member[-1], 0.1, 0.0)  # a valid target

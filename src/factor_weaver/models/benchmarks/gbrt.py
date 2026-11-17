@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from factor_weaver.engine.market import YEAR, Market, schedule
+from factor_weaver.engine.market import INPUTS, YEAR, Market, schedule
 from factor_weaver.eval.folds import Fold
 from factor_weaver.models.benchmarks.optimize import covariance, tangency, window
 
@@ -27,21 +27,35 @@ if TYPE_CHECKING:
     from factor_weaver.models import Provider
 
 
-def samples(market: Market, days: range, rebalance: str) -> tuple[np.ndarray, np.ndarray, float]:
+def features(spec: dict[str, Any], market: Market) -> list[int]:
+    """The Market.x columns of the <inputs> groups (engine.market.INPUTS).
+
+    The market group (rf, market return, VIX) is left out by default: it is the same for
+    every stock on a day, so trees that split on it forecast the market, not the cross-section,
+    and the tangency gets one return for all members. GKX use macro predictors only
+    interacted with characteristics, never alone [gu-2020-empirical-asset-pricing-ml].
+    """
+    wanted = {c for group in spec["inputs"] for c in INPUTS[group]}
+    return [i for i, c in enumerate(market.inputs) if c in wanted]
+
+
+def samples(
+    market: Market, days: range, rebalance: str, cols: list[int]
+) -> tuple[np.ndarray, np.ndarray, float]:
     """Member rows of each rebalance day in `days` whose target ends inside `days`.
 
     Target: the stock's return from the close of the rebalance day to the close of the next
     one (when the engine trades again), in excess of the risk-free return over the same days.
     Days without a return after a delisting count as cash at 0%, as in the engine. Returns
-    the inputs X [n, F], the targets y [n] and the mean target length in trading days.
+    the inputs X [n, len(cols)], the targets y [n] and the mean target length in trading days.
     """
     starts = np.flatnonzero(schedule(market.dates, rebalance))
     pairs = [(t, end) for t, end in zip(starts, starts[1:]) if t in days and end in days]
     xs, ys = [], []
     for t, end in pairs:
-        cols = np.flatnonzero(market.member[t])
-        growth = np.nanprod(1 + market.ret[t + 1 : end + 1, cols], axis=0)
-        xs.append(market.x[t, cols])
+        members = np.flatnonzero(market.member[t])
+        growth = np.nanprod(1 + market.ret[t + 1 : end + 1, members], axis=0)
+        xs.append(market.x[t, members][:, cols])
         ys.append(growth - np.prod(1 + market.rf[t + 1 : end + 1]))
     return np.concatenate(xs), np.concatenate(ys), float(np.mean([e - t for t, e in pairs]))
 
@@ -68,8 +82,9 @@ def fit(spec: dict[str, Any], market: Market, fold: Fold, path: Path) -> None:
     one fit per (depth, learning rate). The chosen setting is refitted with its number of
     trees (same trees: deterministic).
     """
-    x, y, horizon = samples(market, fold.train, spec["rebalance"])
-    xv, yv, _ = samples(market, fold.valid, spec["rebalance"])
+    cols = features(spec, market)
+    x, y, horizon = samples(market, fold.train, spec["rebalance"], cols)
+    xv, yv, _ = samples(market, fold.valid, spec["rebalance"], cols)
     grid = []
     for depth, rate in itertools.product(spec["depth"], spec["learning_rate"]):
         staged = _model(spec, depth, rate, spec["trees"]).fit(x, y).staged_predict(xv)
@@ -95,11 +110,12 @@ def make(spec: dict[str, Any], market: Market, fold: Fold, path: Path) -> Provid
     model = pickle.loads((path / "model.pkl").read_bytes())
     scale = YEAR / json.loads((path / "tuning.json").read_text())["horizon_days"]
     lookback, min_history, cap = spec["lookback_days"], spec["min_history"], spec["weight_cap"]
+    inputs = features(spec, market)
 
     def weights(market: Market, held: np.ndarray) -> np.ndarray:
         cols, returns = window(market, lookback, min_history)
         rf = market.rf[-1] * YEAR
-        mu = model.predict(market.x[-1, cols]) * scale + rf
+        mu = model.predict(market.x[-1, cols][:, inputs]) * scale + rf
         w = np.zeros(len(market.assets))
         w[cols] = tangency(mu, covariance(returns), rf, cap)
         return w
