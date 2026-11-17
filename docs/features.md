@@ -1,6 +1,6 @@
 # Features
 
-One stock-level feature set shared by all models (RL, `ml_forecast`, `black_litterman`). Papers in `papers/` are cited as `[slug]` (notes in `papers/notes/<slug>.md`); papers outside the corpus as Author (Year), with full references in `docs/literature.md`.
+One stock-level feature set shared by all models (RL, `gbrt`, `blb`). Papers in `papers/` are cited as `[slug]` (notes in `papers/notes/<slug>.md`); papers outside the corpus as Author (Year), with full references in `docs/literature.md`.
 
 ## Selection
 
@@ -119,7 +119,7 @@ t-statistics from Lewellen (2015) Table 2 (stocks above the NYSE median, 15-vari
   - scale-free across features; bounded input for the RL network
   - cost: drops magnitudes and market-wide level shifts; acceptable for cross-sectional allocation
 - missing → 0 after ranking, i.e. the cross-sectional median [gu-2020-empirical-asset-pricing-ml]
-- `black_litterman` composites: mean of the ranked features per theme, z-scored per date
+- `blb` composites: mean of the ranked features per theme, z-scored per date
   - momentum: momentum
   - value: book-to-market, sales-to-price
   - quality: operating profitability, negated asset growth, negated net share issuance

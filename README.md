@@ -3,14 +3,15 @@
 
 # Factor Weaver
 
-Master's thesis developing a reinforcement learning framework for portfolio management that integrates price, technical, fundamental, and behavioral (attention & sentiment) features across a dynamic equity universe of the top 50 S&P500 constituents. Uses an actor-critic architecture trained via PPO to output portfolio weights (no short-selling) maximizing risk-adjusted returns (Sharpe) under transaction costs, evaluated against benchmarks like equal-weight and minimum-variance.
+Master's thesis developing a reinforcement learning framework for portfolio management that integrates price, technical, fundamental, and behavioral (attention & sentiment) features across a dynamic equity universe of the top 50 S&P500 constituents. Uses an actor-critic architecture trained via PPO to output portfolio weights (no short-selling) maximizing risk-adjusted returns (Sharpe) under transaction costs, evaluated against benchmarks like equal-weight and mean-variance.
 
 ```mermaid
 flowchart LR
   sources["sources<br/>LSEG · Yahoo · MarketPsych"] --> data["data pipeline<br/>fetch → build"]
   data --> panel[("panel + prices<br/>dynamic top-50 universe")]
   panel --> models["models<br/>RL policy + benchmarks"]
-  models --> engine["shared daily<br/>backtest engine"]
+  panel --> engine
+  models --> engine["shared daily<br/>engine"]
   engine --> results["metrics · equity curves<br/>MLflow · report"]
 ```
 
@@ -18,7 +19,8 @@ flowchart LR
 
 - Implemented: data pipeline through the technical, fundamental, and behavioral feature builds (LSEG universe/prices/fundamentals, Yahoo index/yield series, MarketPsych); config, CLI and workflows (`data`, `report`); tests.
 - Implemented: `align` and `clean` panel builds.
-- Stubbed: all models; shared backtest engine; `train` and `eval`.
+- Implemented: shared engine, walk-forward folds, the basic benchmarks (1/N, mean-variance, S&P500 reference), and the `train`, `eval` and `report` workflows.
+- Placeholders with final interfaces: `gbrt` (gradient-boosted regression trees), `blb` (Black-Litterman-Bayes), `rl`.
 
 ## Tech stack
 
@@ -34,9 +36,9 @@ uv run factor-weaver data fetch [steps]    # raw data acquisition only (cached)
 uv run factor-weaver data build [steps]    # derived datasets only
 uv run factor-weaver data --list           # step/output status
 uv run factor-weaver data fetch --refresh  # refetch cached raw data
-uv run factor-weaver train rl              # train the RL policy (stub)
-uv run factor-weaver eval [models ...]     # backtest models via the shared engine (stub)
-uv run factor-weaver report                # compare tracked eval runs (MLflow)
+uv run factor-weaver train [models ...]    # fit models on each walk-forward fold (--refresh refits)
+uv run factor-weaver eval [models ...]     # walk-forward backtest via the shared engine (MLflow run each)
+uv run factor-weaver report                # compare the latest eval runs per test window (MLflow)
 ```
 
 Run from the repository root so the relative `config/` and `data/` paths resolve.

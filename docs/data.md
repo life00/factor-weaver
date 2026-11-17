@@ -23,13 +23,15 @@
   - behavioral: daily calendar rows; 28-day sentiment and 7-day abnormal buzz from MarketPsych day $d$ (24 h to 15:30 ET), usable at the close of $d$
   - panel (`align` → `data/interim/panel.parquet`)
     - calendar: `^SP500TR` dates = exchange trading days (index published only when the exchange is open), applied in `build prices`: drops 6 off-calendar LSEG rows (AMGN, CELG 2003 weekends; 1994 holidays), so technicals, the panel and model look-backs share one calendar
-    - rows: every member of the quarter-end $q$ snapshot on every trading day after $q$ up to the next quarter-end; NaN kept (401 mid-quarter delisting-tail days have no price)
+    - rows: every stock that is ever a member, on every trading day it has a price, plus the member days without a price; NaN kept (862,450 rows, 352,150 of them member rows)
+    - `member`: true on every trading day after the quarter-end $q$ of a snapshot the stock is in, up to the next quarter-end (50 per day; 338 mid-quarter delisting-tail days have no price)
+    - non-member rows are return history (covariance look-backs before a stock enters or after it leaves); a stock is in the panel only if it becomes a member at some point, so these rows are not a cross-section to train on
     - `close`, `ret` = $P_t / P_{t-1} - 1$ over the previous trading day (from `prices.parquet`)
-    - market columns, same for every member on a date, not features: `rf` = `^IRX`$_{t-1}$ / 100 / 252 (cash return over $(t-1, t]$; yield carried over bond-market holidays), `mkt_ret` = `^SP500TR` daily return, `vix` = `^VIX` close of $d$
+    - market columns, same for every row on a date, not features: `rf` = `^IRX`$_{t-1}$ / 100 / 252 (risk-free return over $(t-1, t]$, used for Sharpe, Sortino and the tangency rate, not earned on cash; yield carried over bond-market holidays), `mkt_ret` = `^SP500TR` daily return, `vix` = `^VIX` close of $d$
     - technical, behavioral: value of day $d$
     - fundamentals: from the trading day after the availability date (after-close filings), NaN after 365 days (several missed filings)
     - `fund_date`: days since the availability date of the report in force
-  - normalization (`clean` → `data/processed/panel.parquet`): features ranked per date to [-1, 1] over tradable members, NaN → 0 (`docs/features.md`); delisting tails (no `close`) masked: unranked, features 0; `fund_date` (raw days, NaN kept), `close`/`ret` and market columns untouched; model inputs `ret_n`, `fund_date_n` (missing → 1), `mkt_ret_n`, `rf_n`, `vix_n` added in [-1, 1] (`docs/features.md`)
+  - normalization (`clean` → `data/processed/panel.parquet`): features ranked per date to [-1, 1] over tradable members, NaN → 0 (`docs/features.md`); delisting tails (no `close`) masked: unranked, features 0; non-member rows unranked, their ranked features, `ret_n` and `fund_date_n` NaN; `fund_date` (raw days, NaN kept), `close`/`ret` and market columns untouched; model inputs `ret_n`, `fund_date_n` (missing → 1), `mkt_ret_n`, `rf_n`, `vix_n` added in [-1, 1] (`docs/features.md`)
 
 ## Flow
 
@@ -57,7 +59,7 @@ flowchart LR
   bfund <--> interim
   bbeh <--> interim
   tech <--> interim
-  interim <--> align["build: align<br/>member-day grid"]
+  interim <--> align["build: align<br/>stock-day grid + member flag"]
   interim --> clean["build: clean<br/>rank · fill"]
   clean --> processed[("data/processed/")]
 ```

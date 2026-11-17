@@ -1,77 +1,121 @@
 # Models
 
-- all weight-producing models live in `src/factor_weaver/models/`; implementations and the engine are stubs today
-- interface
-  - pure function: `(t, universe members, panel history ≤ t) → {ric: weight}`
-  - Σweights = 1, long-only; cash is engine-only (forced liquidation)
-  - registered by CLI name, evaluated through ONE shared engine (`eval/backtest.py`)
-  - identical costs, universe transitions, delistings, accounting across models, including the RL policy (`models/rl/policy.py`)
+- all weight-producing models live in `src/factor_weaver/models/`: the benchmarks in `benchmarks/`, the thesis model in `rl/`
+- implemented: `equal_weight`, `mean_variance`, the S&P 500 reference; placeholders with final interfaces: `gbrt`, `blb`, `rl`
+- interface (`models/__init__.py`)
+  - `make(spec, market, fold, path) → provider`: the weight provider of one walk-forward fold, used by `eval`
+  - `fit(spec, market, fold, path)`, optional: learn from the fold's training and validation years and save under `path`, run by `train`
+  - provider: `(market up to today, weights held) → target weights` over the universe RICs
+  - both `make` and `fit` get a market that ends on the last validation day; the provider gets the market up to the decision day
+  - a target is long-only, sums to 1, holds today's members only, at most `weight_cap` per name; cash is engine-only
+  - `spec`: the shared engine settings (`eval.yaml`) overlaid with the model's entry in `models.yaml`
+  - registered by name (`models.REGISTRY`); `models.yaml: models` lists what is run
+  - evaluated through ONE shared engine (`engine/backtest.py`): identical costs, universe exits, delistings and accounting for every model, including the RL policy
 
 ```mermaid
 flowchart LR
-  subgraph providers["weight providers — Σw = 1, long-only"]
-    simple["simple<br/>1/N · index buy-and-hold"]
-    opt["optimize.tangency<br/>shared max-Sharpe"]
+  subgraph providers["weight providers — Σw = 1, long-only, ≤ cap"]
+    ew["equal_weight<br/>1/N"]
+    opt["optimize<br/>covariance · tangency"]
     mv["mean_variance"] --> opt
-    ml["ml_forecast"] --> opt
-    bl["black_litterman"] --> opt
-    rl["rl/policy<br/>trained PPO"]
+    gbrt["gbrt (placeholder)"] --> opt
+    blb["blb (placeholder)"] --> opt
+    rl["rl/policy (placeholder)<br/>trained PPO"]
   end
-  providers --> engine["eval/backtest.py<br/>costs · dynamic universe<br/>delistings · ^IRX cash"]
-  engine --> results["equity curve · weights · metrics"]
+  panel[("panel")] --> market["engine/market.py<br/>Market · upto(t)"]
+  market --> providers
+  providers --> engine["engine/backtest.py<br/>forced exits · returns · rebalance"]
+  market --> engine
+  market --> ref["index_buy_hold<br/>mkt_ret reference"]
+  engine --> results["daily record · weights · metrics"]
+  ref --> results
   results --> mlflow[("MLflow run")]
   mlflow --> report["factor-weaver report"]
 ```
 
-## Shared engine (`eval/backtest.py`)
+## Shared engine (`engine/`)
 
-- granularity
-  - daily steps for every model; rebalance frequency is a model property (config; benchmarks monthly = GKX horizon, RL daily)
-- window
-  - every model is evaluated on the same walk-forward test years 2013–2025 (`eval.yaml: window`, `walk_forward`; `docs/methodology.md`)
+- market (`engine/market.py`)
+  - the processed panel as arrays over trading days × universe RICs: `ret`, `member`, model inputs `x`, plus `rf` and `mkt` per day
+  - `member`: in the top 50 and priced that day, i.e. can be held
+  - `ret` also covers the days a stock is not a member: history for the current members (covariances), never a cross-section to train on, since a RIC is in the panel only if it becomes a member at some point
+  - `upto(t)`: views cut at day `t`; models never see later rows
+- one day, in order (`engine/backtest.py`)
+  1. forced exits: a holding that is not a member today (rank drop at the quarter boundary, or a delisting = member day with `close.isna()`) was sold at yesterday's close, its last available price
+  2. returns: held stocks earn the day's return, weights drift; cash earns nothing
+  3. rebalance, on the model's schedule: target weights at today's close
+- timing
+  - a decision at the close of `t` uses data up to `t` and earns from `t+1`
+  - schedules: the first trading day of each D / W / M / Q period (`eval.yaml: rebalance`, per-model override in `models.yaml`; benchmarks monthly = GKX horizon, RL daily)
+  - the monthly rebalance coincides with the quarterly reconstitution, so exit proceeds wait in cash for one day; entrants get weight on their first member day
+  - a mid-quarter delisting leaves its proceeds in cash until the model's next rebalance
+  - the first day of an evaluation record always trades (all models start from cash)
 - costs
-  - fixed 10 bps per side on turnover (`eval.yaml: fees_bps`)
-  - median implementation shortfall (Frazzini, Israel & Moskowitz, 2018)
-  - sensitivity bounds: Lesmond et al. (1999), Bikker et al. (2004)
-  - no-trade band (planned): skip a rebalance when the total weight change is below a threshold; all models
-- universe exits
-  - quarter boundary: drop below top-50 rank → forced sale to cash at close (costed)
-  - delisting: forced liquidation to cash at last available price (costed); a member day with `close.isna()` in the panel = delisted
-  - entrants get weight at next rebalance
-- cash
-  - daily risk-free return from `^IRX` yield (yield / 100 / 252)
-- metrics
-  - CAGR, annualized volatility, Sharpe, Sortino, max drawdown, Calmar, average turnover
+  - fixed 10 bps per side on traded value (`eval.yaml: fees_bps`): forced sales and rebalance trades alike, cash legs are not charged
+  - net return of a day: `(1 − fee·sold) · (1 + growth) · (1 − fee·traded) − 1`; turnover = `sold + traded`, cost = fee × turnover
+  - median implementation shortfall (Frazzini, Israel & Moskowitz, 2018); sensitivity bounds: Lesmond et al. (1999), Bikker et al. (2004)
+  - no-trade band (`eval.yaml: no_trade_band`, default 0): a rebalance whose total weight change is within the band is skipped; all models
+- constraints
+  - `eval.yaml: weight_cap` (10%) is part of the shared action space, not an optimizer setting: every target of every model must respect it
+  - weights drift between rebalances and can exceed the cap until the next one
+  - a target that breaks a rule stops the run with the offending numbers; the engine never repairs it
+- window and folds (`eval/folds.py`)
+  - every model is evaluated on the same walk-forward test years 2013–2025 (`eval.yaml: window`, `walk_forward`; `docs/methodology.md`)
+  - one provider per test year, the portfolio carried from year to year
+  - a window may not start before `clean.fit_end`: the market inputs are scaled with percentiles fitted up to then
+- metrics (`eval/metrics.py`)
+  - CAGR, annualized volatility, Sharpe and Sortino (excess over `rf`), max drawdown, Calmar, average turnover per year
+  - 252 trading days per year; standard deviations with `ddof=1`
 - outputs
-  - equity curve, weights history, metrics → `experiments/` + MLflow run
+  - daily record (`ret` net of costs, `turnover`, `cost`, `invested`) and the weights after each trade → MLflow run (`experiments/mlruns`)
+
+## Training and evaluation
+
+- `factor-weaver train [MODEL ...]`
+  - for every model with a `fit` and every fold: fit into `experiments/models/<name>/<year>/`
+  - `state.json`: the panel hash, spec and fold scheme the fit depends on; `done`: the fit finished
+  - a finished fold is skipped; an unfinished one is fitted again in place, so a model can continue from what it saved
+  - a fold fitted with another panel or config is never reused or deleted silently: `--refresh` refits it
+- `factor-weaver eval [MODEL ...]`
+  - never trains; a trainable model that is not trained on the current panel and config is an error when named, skipped with a warning otherwise
+- models without a `fit` (1/N, mean-variance, blb) have nothing to train: they estimate from the data up to each rebalance
 
 ## equal_weight — 1/N
 
 - naive diversification baseline; the hardest simple benchmark
 - replicates DeMiguel et al. (2009)
-- 1/N on each current member at each rebalance; no factor inputs
-- config (`models.yaml`): rebalance frequency override only
+- 1/N on each current member at each rebalance; no inputs
+- config (`models.yaml`): none
 - deviations: top-50 quarterly universe; monthly rebalance; net-of-cost engine
 
 ## index_buy_hold — S&P500
 
-- passive market baseline
-- single `^SP500TR` purchase at window start (single cost event), never rebalanced
+- passive market reference; not a weight provider, since the index is not a tradable asset of the engine
+- `mkt_ret` (`^SP500TR`) over the same days, one 10 bps purchase on the first day, never traded again
 - `^SP500TR` is the total-return index (dividends reinvested), consistent with the dividend-adjusted stock prices
+- needs no `models.yaml` entry; evaluated and reported like a model
 
 ## mean_variance
 
 - classical optimization baseline; inherits the estimation-error sensitivity that 1/N exploits
 - replicates Markowitz (1952) max-Sharpe tangency, long-only
-- rolling lookback (default 5y daily) → sample mean μ, Ledoit-Wolf covariance Σ (sklearn) → shared `optimize.tangency` with per-name weight cap
-- config: `lookback_days`, `weight_cap`
+- window: the last `lookback_days` (5y daily) of returns of today's members, including the days before they entered the universe
+- eligibility: a stock needs `min_history` (252) returns in the window, the year of history momentum and volatility already require; otherwise its weight is 0
+  - at entry DD (2017-10) had 20 days of history, KHC (2015-10) 62, ABBV (2013-04) 75
+- moments: sample mean and Ledoit-Wolf covariance (sklearn) on the days all eligible stocks have a return
+  - one recent listing therefore shortens the window for all: 83 of the 156 monthly problems of 2013–2025 use fewer than 1,260 days, the shortest 252
+- risk-free rate: that day's `rf`, annualized
+- optimizer: shared `optimize.tangency` under the shared cap
+  - max-Sharpe always, no fallback objective: if no stock beats the risk-free rate or the cap cannot be met, PyPortfolioOpt raises and the run stops
+  - all 156 monthly problems of 2013–2025 solve
+- config: `lookback_days`, `min_history`
 - deviations: top-50 quarterly universe; Ledoit-Wolf covariance; monthly rebalance; net-of-cost engine
 
-## black_litterman
+## blb — Black-Litterman-Bayes (placeholder)
 
 - econometric benchmark: factor views integrated into an APT model; Bayesian shrinkage instead of raw estimation error
 - replicates Kolm & Ritter (2021) BLB; derivation: Kolm & Ritter (2017); canonical background: He & Litterman (2002)
-- inputs: panel factor composites (loadings + views), prices (covariance)
+- inputs: panel factor composites (loadings + views), returns (covariance)
 - method (paper eqs. 25–27, 29; numpy)
   - APT: r = Xf + ε, ε ~ N(0, D); loadings X = standardized composites — momentum ← technicals; value + quality ← fundamentals; sentiment + attention ← behavioral; D = winsorized rolling residual variances
   - factor returns: cross-sectional OLS f̂ = (X'X)⁻¹X'r (paper's data-driven route)
@@ -80,31 +124,34 @@ flowchart LR
   - posterior: eqs. 25–27 → E[r], Cov[r]
   - weights: posterior → shared `optimize.tangency`, long-only + cap (eq. 29)
 - no τ: shrinkage controlled by prior covariance V and view uncertainty Ω
-- config: `factors`, `prior`, `view_uncertainty`, `risk_aversion`, `winsorize`, `weight_cap`
+- nothing to fit per fold: every estimate uses the data up to the rebalance day
+- config: `factors`, `prior`, `view_uncertainty`, `risk_aversion`, `winsorize`
 - deviations: top-50 quarterly universe vs paper's top-2000 daily; 5 composites vs market/size/value/momentum/vol + ~70 industries; monthly vs daily rebalance; net-of-cost engine vs pre-cost
 - rejected alternatives
   - de la Torre-Torres et al. (2022): stock-level US, but price-history-only views
   - Dewandaru et al. (2015): US stock-level BL, but Islamic-universe style rotation
   - Soltanabadi et al. (2026): factor views at stock level, but Tehran market
-  - Punyaleadtip et al. (2023): ML views — overlaps ml_forecast's role
+  - Punyaleadtip et al. (2023): ML views — overlaps gbrt's role
 
-## ml_forecast
+## gbrt — gradient-boosted regression trees (placeholder)
 
 - ML benchmark using the same feature stack as the RL model; tests whether RL adds value over supervised ML + optimization given an identical information set
 - replicates Gu, Kelly & Xiu (2020) GBRT (Algorithm 4, Appendix B.2; hyperparameters Internet Appendix Table A.5) + Ma et al. (2021) forecast→mean-variance portfolio step (net of fees)
 - method
-  - monthly horizon; target = next-month excess return
-  - GKX cross-sectional rank standardization of characteristics each month
-  - sklearn GradientBoostingRegressor (max_depth=L, learning_rate=ν, n_estimators=B per Table A.5), tuned on the walk-forward validation window
-  - annual refit (GKX cadence), monthly predictions
-  - predicted returns → shared `optimize.tangency`
-  - training rows strictly < t (no look-ahead; report-date-anchored panel)
-- config: `horizon`, `refit`, `grid`, `weight_cap`
+  - monthly horizon; one sample per member and rebalance day; target = the stock's excess return until the next rebalance
+  - a target must end inside its own segment (training or validation), so the last month of each is dropped
+  - inputs are already rank-normalized per date by `clean` (the GKX standardization)
+  - sklearn GradientBoostingRegressor (max_depth=L, learning_rate=ν, n_estimators=B per Table A.5), estimated on the training years, tuned on the validation years, fitted once per fold by `train`
+  - predicted returns → shared `optimize.covariance` and `optimize.tangency`
+- config: `grid`
 - deviations: composites vs GKX's 94 characteristics; top-50 large-cap vs all CRSP; sklearn GBRT vs paper's gbm; costs net (GKX gross, Ma net)
 - GKX predictability is strongest in microcaps (Jo et al., 2026); the top-50 large-cap universe makes this a conservative test
 
-## rl
+## rl (placeholder)
 
 - the thesis model; training machinery in `models/rl/` (env, model, ppo) per `docs/methodology.md`
 - rebalances daily (native cadence; benchmarks monthly): monthly steps leave ~200 training decisions, too few for PPO; costs enter the reward
-- `models/rl/policy.py` adapts the trained policy to the same weight-provider interface → the shared engine treats it identically to benchmarks
+- `models/rl/env.py`: a loop over the engine functions (`rebalance`, then `mark` and `net` of the next day), so training pays exactly what evaluation pays
+- `models/rl/ppo.py` (`fit`): one policy per fold, each warm-started from the previous fold's selected checkpoint; resumable mid-fold (`last.pt`); the checkpoint is selected on the validation years through `engine.backtest.run` (`best.pt`)
+- `models/rl/policy.py` (`make`): the trained policy as a provider — the mean of its Dirichlet, projected under the cap → the engine treats it identically to the benchmarks
+- config: `rebalance`, `seed` (several seeds are optional: one more `models.yaml` entry each)

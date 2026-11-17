@@ -1,7 +1,7 @@
 - [x] literature: identify most relevant papers and narrow the methodology
 - [x] literature: identify a research gap (based on literature search) and define a clear research question
 - [x] project: directory structure
-- [x] review and refactor existing architecture to be nicer and more modular (models/ + eval/ split per PLAN.md)
+- [x] review and refactor existing architecture to be nicer and more modular (engine/ + models/ + eval/, `docs/architecture.md`)
 - data
   - [x] obtain and clean financialdatadb fundamentals
   - [x] obtain and clean S&P500 constituents data from LSEG
@@ -27,10 +27,11 @@
   - [x] properly redo documentation in markdown with mermaid charts
 - models + eval
   - [ ] specify a common objective function: maximize sharpe
-  - [ ] shared engine + simple (1/N, index buy-and-hold) + mean_variance + optimize + workflow/MLflow + tests
-    - do not rebalance if changes are too small (no-trade band, all models)
-  - [ ] ml_forecast (GKX GBRT) + black_litterman (Kolm et al. BLB)
-  - [ ] models/rl/ env, model, ppo, policy adapter
+  - [x] shared engine + 1/N + S&P500 reference + mean_variance + optimize + train/eval/report workflows + MLflow + tests
+    - [x] do not rebalance if changes are too small (no-trade band, all models; `eval.yaml: no_trade_band`, default 0)
+  - [ ] gbrt (GKX GBRT) + blb (Kolm & Ritter BLB)
+  - [ ] models/rl/ env, model, ppo, policy adapter (warm-started folds, resumable training)
+  - [ ] variants: feature-group ablations, cost sensitivity, rebalance frequency (one `models.yaml` entry each)
   - [ ] define evaluation with a proper statistical test
 - admin
   - [ ] write a progress report: **deadline: November 22**

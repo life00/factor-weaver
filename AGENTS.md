@@ -1,6 +1,6 @@
 # Factor Weaver — Agent Guide
 
-**Status: data pipeline implemented through the technical, fundamental, and behavioral feature builds** (LSEG retrieval, top-50 universe, LSEG prices/fundamentals, Yahoo index/yield series, MarketPsych); `align`/`clean` build the member-day panel. Walk-forward evaluation folds are configured (`eval.yaml`) but not implemented. Models, shared engine, and `train`/`eval` workflows are stubbed per `PLAN.md`.
+**Status: data pipeline implemented** (LSEG retrieval, top-50 universe, LSEG prices/fundamentals, Yahoo index/yield series, MarketPsych); `align`/`clean` build the stock-day panel with a `member` flag. **Shared engine, walk-forward folds, the basic benchmarks (`equal_weight`, `mean_variance`, S&P500 reference) and the `train`/`eval`/`report` workflows are implemented.** `gbrt`, `blb` and `rl` are placeholders with their final interfaces.
 
 ## Project
 
@@ -21,14 +21,19 @@ src/factor_weaver/
 │   ├── store.py      #   shared parquet read/write + cache paths
 │   ├── fetch/        #   external I/O only, one module per source: lseg, yahoo, marketpsych (writes data/raw/)
 │   └── build/        #   derived data only: universe, prices, technical, fundamental, behavioral, panel (align + clean)
-├── models/           # MODULE 2: weight-producing models: simple, optimize, mean_variance, black_litterman, ml_forecast, rl/ (env, model, ppo, policy)
-└── eval/             # MODULE 3: backtest (shared engine + metrics)
+├── engine/           # MODULE 2: simulated market shared by training and evaluation
+│   ├── market.py     #   processed panel -> Market arrays, upto(t), rebalance days
+│   └── backtest.py   #   accounting: mark, rebalance, net, run, buy_and_hold
+├── models/           # MODULE 3: weight-producing models; __init__.py = Model(make, fit) contract, REGISTRY, fitted-state helpers
+│   ├── benchmarks/   #   equal_weight, mean_variance, optimize (shared covariance + tangency), gbrt and blb (placeholders)
+│   └── rl/           #   env, model, ppo, policy (placeholders)
+└── eval/             # MODULE 4: folds (walk-forward), metrics
 
 config/               # YAML configs (data paths, engine params, model params)
 data/                 # tracked symlinks → external dir (raw, interim, processed)
 docs/                 # documentation (architecture, data, methodology, models, literature)
 notebooks/            # exploratory quarto notebooks
-experiments/          # run outputs (logs, checkpoints, results, mlruns)
+experiments/          # run outputs: mlflow.db, mlruns (eval artifacts), models (fitted folds)
 tests/                # pytest checks (universe/prices tests synthetic)
 ```
 
@@ -37,9 +42,9 @@ tests/                # pytest checks (universe/prices tests synthetic)
 - `cli.py` dispatches to workflow modules exposing `add_arguments(subparsers)` and `run(cfg, args)`; each subparser registers `run` and its `configs` tuple via `set_defaults(...)`.
 - `data/pipeline.py` holds the ordered `STEPS` manifest. `Step(name, run, phase, ins, outs)` declares config-key inputs/outputs; the runner pulls producers of missing inputs and logs each addition. Phases: `fetch` writes only `data/raw/`; `build` writes only `data/interim|processed`.
 - `factor-weaver data [fetch|build] [steps ...]`: runs all steps, one phase, or a subset (always manifest order). `--list` shows step/output status; `--refresh` refetches cached data; `-v` enables debug logging.
-- `factor-weaver train [MODEL]` (default `rl`): dispatches through `models.TRAINERS`; `--resume` continues from a checkpoint (stub).
-- `factor-weaver eval [MODEL ...]`: runs each selected `models.REGISTRY` provider (default all) through the shared engine; `--start/--end` override the eval window; `--checkpoint` overrides the RL checkpoint. Bare `eval` skips `rl` with a warning when no checkpoint is configured (stub).
-- `factor-weaver report [--experiment NAME] [--out PATH]`: queries the shared MLflow experiment (`tags.kind = eval`) into a comparison table or CSV.
+- `factor-weaver train [MODEL ...]` (default: every `models.yaml` entry): for each model with a `fit` and each walk-forward fold, fits into `experiments/models/<name>/<year>/` (`state.json` = panel hash + spec + fold scheme, `done` = finished). Finished folds are skipped, unfinished ones are fitted again in place, a fold fitted with another panel or config is reported and needs `--refresh`. `--start/--end` override the window.
+- `factor-weaver eval [MODEL ...]` (default: every `models.yaml` entry plus `index_buy_hold`): runs each model walk-forward through the shared engine (one provider per test year, portfolio carried across years) and logs one MLflow run; `--start/--end` override the window. It never trains: a model that is not trained on the current panel and config, or not implemented, is an error when named and skipped with a warning otherwise.
+- `factor-weaver report [--experiment NAME] [--out PATH]`: queries the shared MLflow experiment (`tags.kind = eval`) and prints the latest run of each model per test window, or writes them as CSV.
 - Fetch steps are existence-cached: whole-step skip when outputs exist, per-RIC/per-symbol/per-slice skip inside the `per_item` steps (LSEG prices/fundamentals, Yahoo prices, MarketPsych); whole-step and cached LSEG/Yahoo steps need no credentials or network, while MarketPsych still lists files before its per-slice cache check.
 
 ## Key files
@@ -47,8 +52,7 @@ tests/                # pytest checks (universe/prices tests synthetic)
 | File                   | Purpose                                                                   |
 | ---------------------- | ------------------------------------------------------------------------- |
 | `README.md`            | User-facing overview, status, quickstart                                  |
-| `PLAN.md`              | Benchmark + evaluation implementation plan: models, engine, phases        |
-| `docs/architecture.md` | Module architecture, data pipeline, runtime flow (mermaid diagrams)       |
+| `docs/architecture.md` | Module architecture, contracts (Market, engine, model), data pipeline, runtime flow |
 | `docs/methodology.md`  | Environment setup, model architecture, evaluation plan                    |
 | `docs/models.md`       | Per-model docs: replication targets, methods, configs, engine equivalence |
 | `docs/data.md`         | Variables, sources (LSEG, Yahoo, MarketPsych)                             |
@@ -62,14 +66,16 @@ tests/                # pytest checks (universe/prices tests synthetic)
 - Fundamentals: LSEG data API quarterly `TR.F.*` raw cache in `data/raw/lseg/fundamentals/` (one long parquet per RIC, as originally reported, USD, from `lseg.start` for lookback; availability = `max(source_date, original_announcement_date)`, 60-day fallback); `build/fundamental.py` writes stock-quarter features to `data/interim/fundamental.parquet`; `align` enters each on the next trading day, carried ≤365 days.
 - Technical: computed in `build/technical.py` from `prices.parquet`, market cap, and quarterly shares to `data/interim/technical.parquet`.
 - Behavioral: MarketPsych file API raw slices in `data/raw/marketpsych/`; `build/behavioral.py` clips to `[marketpsych.start, end)`, dedupes slices, computes daily `sentiment` and `attention` (`docs/features.md`, NaN when undefined) per PermID, and maps them to its universe RIC(s) in `data/interim/behavioral.parquet`.
-- Panel: `build/panel.py` `align` writes the member-day grid (every universe member × every `^SP500TR` trading day of its quarter; `close`, `ret`, market columns `rf`/`mkt_ret`/`vix`, raw features and `fund_date`, NaN kept) to `data/interim/panel.parquet`; `clean` ranks features per date to [-1, 1] over tradable rows, NaN → 0, `fund_date` raw (days, NaN kept), delisting tails (`close` NaN) masked, prices/returns/market columns untouched, plus `*_n` model inputs in [-1, 1] (`ret_n`/`fund_date_n` ranked, `fund_date_n` missing → 1; `mkt_ret_n`/`rf_n`/`vix_n` winsorized at 1%/99% and min-max scaled, percentiles fitted before `clean.fit_end`), to `data/processed/panel.parquet`. `build prices` applies the `^SP500TR` calendar and adds `ret`; Yahoo series are fetched from `yahoo.start`.
-- Benchmarks/evaluation (per `docs/models.md`): scikit-learn (GBRT, Ledoit–Wolf), PyPortfolioOpt (tangency optimizer), mlflow (tracking) — declared in `pyproject.toml`; risk-free via `^IRX` (yield series, not a price).
+- Panel: `build/panel.py` `align` writes the stock-day grid (every stock that is ever a member × every `^SP500TR` trading day it has a price, plus member days without a price; `member` flags the top-50 days of its quarter; `close`, `ret`, market columns `rf`/`mkt_ret`/`vix`, raw features and `fund_date`, NaN kept) to `data/interim/panel.parquet`; `clean` ranks features per date to [-1, 1] over tradable member rows, NaN → 0, `fund_date` raw (days, NaN kept), delisting tails (`close` NaN) masked, non-member rows (return history only) left NaN in the ranked columns, prices/returns/market columns untouched, plus `*_n` model inputs in [-1, 1] (`ret_n`/`fund_date_n` ranked, `fund_date_n` missing → 1; `mkt_ret_n`/`rf_n`/`vix_n` winsorized at 1%/99% and min-max scaled, percentiles fitted before `clean.fit_end`), to `data/processed/panel.parquet`. `build prices` applies the `^SP500TR` calendar and adds `ret`; Yahoo series are fetched from `yahoo.start`.
+- Engine/evaluation (per `docs/models.md`): `engine/market.py` is the only reader of `data/processed/panel.parquet` outside the data pipeline; scikit-learn (Ledoit–Wolf, later GBRT), PyPortfolioOpt (tangency optimizer), mlflow (tracking; sqlite store `experiments/mlflow.db`, artifacts `experiments/mlruns`) — declared in `pyproject.toml`, imported inside functions (slow imports). The engine holds stocks only and cash earns nothing; `rf` (from the `^IRX` yield, not a price) serves Sharpe, Sortino and the tangency rate, `mkt_ret` the S&P500 reference.
 - Dev: `uv sync` installs the project plus the `dev` dependency group into `.venv`; run checks with `uv run pytest tests/`, `ruff check .`, `pyright src`.
 
 ## Conventions
 
 - When adding code, start with `pyproject.toml`, a dependency manifest, and a linter config before writing implementation.
 - Adding a data source/step: create the module under `data/fetch/` or `data/build/`, add one `Step` entry to `STEPS` in `data/pipeline.py`, add its output keys to `config/data.yaml`.
+- Adding a model: one module with `make` (and `fit` if it learns per fold) under `models/benchmarks/` or `models/rl/`, one `REGISTRY` entry in `models/__init__.py`, one entry under `models:` in `config/models.yaml`. A variant of an existing model is only a config entry with a `model:` key.
+- Models never read data files: they get a `Market` cut at the decision day (`upto`), and their targets must pass the engine's validation (long-only, sum 1, members only, `weight_cap`).
 - Diagrams live inline as mermaid in `docs/`; keep the minimal nested-bullet style of existing docs.
 - The thesis is written in LaTeX in a separate directory (not here).
 - Ponytail mode active — prefer stdlib, fewest files, shortest working diff. No unrequested abstractions.
