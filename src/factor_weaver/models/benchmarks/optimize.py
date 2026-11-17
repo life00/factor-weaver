@@ -1,9 +1,24 @@
-"""Shared portfolio construction of the optimizer benchmarks: one covariance estimator and
-one optimizer, so these models differ only in their expected returns."""
+"""Shared portfolio construction of the optimizer benchmarks: one return window, one covariance
+estimator and one optimizer, so these models differ only in their expected returns."""
 
 import numpy as np
 
-from factor_weaver.engine.market import YEAR
+from factor_weaver.engine.market import YEAR, Market
+
+
+def window(market: Market, lookback: int, min_history: int) -> tuple[np.ndarray, np.ndarray]:
+    """Today's eligible members and their complete daily returns over the last `lookback` days.
+
+    A member needs `min_history` returns in the window to be eligible, the year of history
+    momentum and volatility already require; otherwise its weight is 0. The returns keep the
+    days on which every eligible member has one, so one recent listing shortens the window
+    for all of them.
+    """
+    cols = np.flatnonzero(market.member[-1])
+    returns = market.ret[-lookback:, cols]
+    eligible = (~np.isnan(returns)).sum(0) >= min_history
+    returns = returns[:, eligible]
+    return cols[eligible], returns[~np.isnan(returns).any(1)]
 
 
 def covariance(returns: np.ndarray) -> np.ndarray:
