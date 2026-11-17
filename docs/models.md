@@ -54,7 +54,10 @@ flowchart LR
   - fixed 10 bps per side on traded value (`eval.yaml: fees_bps`): forced sales and rebalance trades alike, cash legs are not charged
   - net return of a day: `(1 − fee·sold) · (1 + growth) · (1 − fee·traded) − 1`; turnover = `sold + traded`, cost = fee × turnover
   - median implementation shortfall (Frazzini, Israel & Moskowitz, 2018); sensitivity bounds: Lesmond et al. (1999), Bikker et al. (2004)
-  - no-trade band (`eval.yaml: no_trade_band`, default 0): a rebalance whose total weight change is within the band is skipped; all models
+  - no-trade band (`eval.yaml: no_trade_band`, 1 percentage point, half of an equal weight in a 50-stock portfolio): per name, a weight change within the band is not traded and the name keeps its drifted weight (unless above `weight_cap`)
+    - the traded names go to their targets and absorb the difference, so the portfolio stays fully invested: scaled down when above 1; when below 1, filled in proportion to each name's room under `weight_cap`, never into a name being sold out
+    - kept names never trade, so the turnover is at most that of trading the full target; when the traded names lack the room, the full target is traded that day
+    - all models
 - constraints
   - `eval.yaml: weight_cap` (10%) is part of the shared action space, not an optimizer setting: every target of every model must respect it
   - weights drift between rebalances and can exceed the cap until the next one

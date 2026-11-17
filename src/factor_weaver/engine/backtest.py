@@ -36,7 +36,15 @@ def mark(w: np.ndarray, ret_t: np.ndarray, member_t: np.ndarray) -> tuple[np.nda
 def rebalance(
     w: np.ndarray, target: np.ndarray, member_t: np.ndarray, cap: float, band: float
 ) -> tuple[np.ndarray, float]:
-    """Step 3: (weights, value traded). No trade when the change is within the no-trade band."""
+    """Step 3: (weights, value traded), with a per-name no-trade band.
+
+    A name whose weight would change by at most `band` (and is within the cap) keeps its
+    drifted weight; the others trade to the target and absorb the difference, so the
+    portfolio stays fully invested: scaled down when above 1, or filled in proportion to
+    each name's room under the cap when below 1, never past the cap and never into a name
+    being sold out. Kept names never trade, so the turnover is at most that of the full
+    target. When the traded names lack the room, the whole target is traded.
+    """
     if not (
         np.isfinite(target).all()
         and target.min() >= 0
@@ -49,8 +57,16 @@ def rebalance(
             f"the cap: min {target.min():.3g}, sum {target.sum():.9f}, max {target.max():.4f} "
             f"(cap {cap}), off-member {target[~member_t].sum():.3g}"
         )
-    traded = float(np.abs(target - w).sum())
-    return (target, traded) if traded > band else (w, 0.0)
+    keep = (np.abs(target - w) <= band) & (target != w) & (w <= cap)
+    new = np.where(keep, w, target)
+    gap = 1 - new.sum()  # within 1e-9, as for targets: rounding, nothing to absorb
+    if gap < -1e-9:
+        new[~keep] *= (1 - new[keep].sum()) / new[~keep].sum()
+    elif gap > 1e-9:
+        room = np.where(~keep & (target > 0), cap - new, 0)
+        new = new + gap * room / room.sum() if room.sum() >= gap else target
+    traded = float(np.abs(new - w).sum())
+    return (new, traded) if traded else (w, 0.0)
 
 
 def net(growth: float, sold: float, traded: float, fee: float) -> float:

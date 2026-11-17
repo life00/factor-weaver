@@ -34,7 +34,27 @@ def test_rebalance_trades_one_side_from_cash_and_respects_the_band():
     assert traded == pytest.approx(1.0)  # buying from cash is one side, not two
     held = np.array([0.52, 0.48, 0])
     w, traded = backtest.rebalance(held, np.array([0.5, 0.5, 0]), member, 0.6, 0.05)
-    assert traded == 0 and w is held  # a 0.04 change is inside the band
+    assert traded == 0 and w is held  # every change is inside the band
+
+
+def test_band_holds_small_changes_and_traded_names_absorb_the_difference():
+    member, target = np.ones(4, bool), np.array([0.40, 0.30, 0.20, 0.10])
+    held = np.array([0.34, 0.27, 0.17, 0.22])  # 1 and 2 within 0.05 of target: held
+    w, traded = backtest.rebalance(held, target, member, 0.4, 0.05)
+    assert w == pytest.approx([0.40, 0.27, 0.17, 0.16])  # 0 is at the cap: 3 gets the 0.06
+    assert traded == pytest.approx(0.12) and traded < np.abs(target - held).sum()
+    target, held = np.array([0.32, 0.30, 0.30, 0.08]), np.array([0.20, 0.33, 0.32, 0.15])
+    w, _ = backtest.rebalance(held, target, member, 0.5, 0.05)
+    assert w == pytest.approx([0.28, 0.33, 0.32, 0.07])  # above 1: traded names scaled down
+    target, held = np.array([0.40, 0.40, 0.20, 0]), np.array([0.30, 0.37, 0.18, 0.15])
+    w, _ = backtest.rebalance(held, target, member, 0.4, 0.05)
+    assert w == pytest.approx(target)  # no room: 0 is capped, 3 is sold out
+    held = np.array([0.42, 0.38, 0.20, 0])  # 0 drifted above the cap: traded despite the band
+    w, _ = backtest.rebalance(held, target, member, 0.4, 0.05)
+    assert w == pytest.approx([0.40, 0.38, 0.22, 0])  # 1 held, 2 absorbs the 0.02
+    held = np.full(10, 0.1) + np.r_[0.004, -0.004, np.zeros(8)] + 1e-17  # all inside the band
+    w, traded = backtest.rebalance(held, np.full(10, 0.1), np.ones(10, bool), 0.2, 0.01)
+    assert traded == 0 and w is held  # rounding in the sum is not a gap to fill
 
 
 @pytest.mark.parametrize(
