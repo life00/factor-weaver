@@ -83,7 +83,7 @@
 - benchmarks (see `docs/models.md`)
   - all models evaluated through one shared engine (`engine/`): identical costs, dynamic universe, constraints and accounting
   - standard: mean-variance (max-Sharpe tangency), 1/N, S&P500 buy and hold (a reference series, not a tradable asset)
-  - factor-based: gbrt (gradient-boosted regression trees; Gu, Kelly & Xiu, 2020 + Ma et al., 2021 mean-variance), blb (Black-Litterman-Bayes; Kolm & Ritter, 2021)
+  - factor-based: gbrt (gradient-boosted regression trees; Gu, Kelly & Xiu, 2020, forecasts into the shared tangency), blb (Black-Litterman-Bayes; Kolm & Ritter, 2021)
   - common objective: the optimizer benchmarks maximize the Sharpe ratio (tangency), always
   - MLflow tracking shared with the RL runs
   - compare metrics with other papers

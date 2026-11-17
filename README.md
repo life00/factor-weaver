@@ -19,8 +19,8 @@ flowchart LR
 
 - Implemented: data pipeline through the technical, fundamental, and behavioral feature builds (LSEG universe/prices/fundamentals, Yahoo index/yield series, MarketPsych); config, CLI and workflows (`data`, `report`); tests.
 - Implemented: `align` and `clean` panel builds.
-- Implemented: shared engine, walk-forward folds, the basic benchmarks (1/N, mean-variance, S&P500 reference), and the `train`, `eval` and `report` workflows.
-- Placeholders with final interfaces: `gbrt` (gradient-boosted regression trees), `blb` (Black-Litterman-Bayes), `rl`.
+- Implemented: shared engine, walk-forward folds, the benchmarks (1/N, mean-variance, gradient-boosted regression trees `gbrt`, S&P500 reference), and the `train`, `eval` and `report` workflows.
+- Placeholders with final interfaces: `blb` (Black-Litterman-Bayes), `rl`.
 
 ## Tech stack
 

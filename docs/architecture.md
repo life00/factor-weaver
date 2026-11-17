@@ -14,7 +14,7 @@
     - `market.py` — the processed panel as arrays (`Market`), `upto(t)`, rebalance days
     - `backtest.py` — accounting: `mark`, `rebalance`, `net`, `run`, `buy_and_hold`
   - `models/` — MODULE 3: weight-producing models; contract, registry and fitted-state helpers in `models/__init__.py`
-    - `benchmarks/` — `equal_weight`, `mean_variance`, `optimize` (shared covariance + tangency), `gbrt` and `blb` (placeholders)
+    - `benchmarks/` — `equal_weight`, `mean_variance`, `optimize` (shared window, covariance + tangency), `gbrt`, `blb` (placeholder)
     - `rl/` — `env`, `model`, `ppo`, `policy` (placeholders)
   - `eval/` — MODULE 4: evaluation protocol and measurement
     - `folds.py` — walk-forward folds
@@ -87,6 +87,6 @@ flowchart TB
 | `data/fetch/*`, `data/build/*`                 | implemented |
 | `engine/market`, `engine/backtest`             | implemented |
 | `eval/folds`, `eval/metrics`                   | implemented |
-| `models/benchmarks/{equal_weight,mean_variance,optimize}` | implemented |
-| `models/benchmarks/{gbrt,blb}`, `models/rl/*`  | placeholder |
+| `models/benchmarks/{equal_weight,mean_variance,optimize,gbrt}` | implemented |
+| `models/benchmarks/blb`, `models/rl/*`         | placeholder |
 | `workflows/{data,train,evaluate,report}`       | implemented |

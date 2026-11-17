@@ -43,7 +43,6 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
     - DeMiguel et al. (2009): 1/N often beats mean-variance out-of-sample due to estimation error (3,136 citations); establishes 1/N as the key benchmark
   - extra models (factor-based, replicated as benchmarks)
     - Gu et al. (2020): ML return prediction from characteristics; trees dominate; replicated as the GBRT forecasting benchmark
-    - Ma et al. (2021): ML return prediction fed into mean-variance, evaluated net of fees; replicated as the portfolio step of the ML benchmark
     - Kolm & Ritter (2021): Black-Litterman-Bayes factor views and priors framework (derivation: Kolm & Ritter, 2017); replicated as the econometric benchmark
     - He & Litterman (2002): canonical BL intuition (equilibrium + views); background for the BLB replication
   - transaction costs (benchmark engine)
@@ -94,7 +93,7 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
     - S&P500
     - DeMiguel et al. (2009): 1/N as the hardest baseline
     - Espiga-Fernández et al. (2024): benchmarks DQN, DDPG, PPO, SAC across multiple market signals; provides comparison methodology
-    - Gu et al. (2020): GBRT return forecasting replicated for the ML benchmark (with Ma et al. 2021 forecast→MV portfolio step); its recursive scheme (expanding training, rolling validation, yearly refit, untouched test years) is the walk-forward evaluation for all models
+    - Gu et al. (2020): GBRT return forecasting replicated for the ML benchmark (forecasts into the shared tangency); its recursive scheme (expanding training, rolling validation, yearly refit, untouched test years) is the walk-forward evaluation for all models
     - Kolm & Ritter (2021): BLB replicated for the econometric benchmark
     - Jo et al. (2026): ML predictability inflated by microcaps; large-cap top-50 universe keeps the comparison conservative
     - Drobetz et al. (2020): long-only ML portfolios remain profitable after transaction costs
@@ -132,7 +131,6 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
 - Lewellen, J. (2015). The Cross-section of Expected Stock Returns. _Critical Finance Review_, _4_(1), 1-44. <https://doi.org/10.1561/104.00000024>
 - Lesmond, D. A., Ogden, J. P., & Trzcinka, C. A. (1999). A New Estimate of Transaction Costs. _The Review of Financial Studies_, _12_(5), 1113-1147. <https://consensus.app/papers/details/d552cbda778c5425a2550156f5d85ab0/>
 - Mantshimuli, L. (2025). Sentiment-Aware Portfolio Optimization: CVaR-Based Diversification With Deep Reinforcement Learning. _IEEE Access_. <https://doi.org/10.1109/access.2025.3624652>
-- Ma, Y., et al. (2021). Portfolio optimization with return prediction using deep learning and machine learning. _Expert Systems with Applications_. <https://consensus.app/papers/details/53ce3d44adc952669d5891826a4d44cc/>
 - Markowitz, H. (1952). Portfolio Selection. _The Journal of Finance_, _7_(1), 77-91. <https://doi.org/10.1111/j.1540-6261.1952.tb01525.x>
 - Medhat, M., & Schmeling, M. (2022). Short-term Momentum. _The Review of Financial Studies_, _35_(3), 1480-1526. <https://doi.org/10.1093/rfs/hhab055>
 - Micheli, A., & Neuman, E. (2020). Evidence of Crowding on Russell 3000 Reconstitution Events. _arXiv:2006.07456_. <https://doi.org/10.48550/arXiv.2006.07456>

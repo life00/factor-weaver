@@ -27,7 +27,7 @@
   - [x] properly redo documentation in markdown with mermaid charts
 - models + eval
   - [x] shared engine + 1/N + S&P500 reference + mean_variance + optimize + train/eval/report workflows + MLflow + tests
-  - [ ] gbrt (GKX GBRT)
+  - [x] gbrt (GKX GBRT)
   - [ ] blb (Kolm & Ritter BLB)
   - [ ] models/rl/ env, model, ppo, policy adapter (warm-started folds, resumable training)
   - [ ] variants: feature-group ablations, cost sensitivity, rebalance frequency (one `models.yaml` entry each)

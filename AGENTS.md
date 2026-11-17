@@ -1,6 +1,6 @@
 # Factor Weaver — Agent Guide
 
-**Status: data pipeline implemented** (LSEG retrieval, top-50 universe, LSEG prices/fundamentals, Yahoo index/yield series, MarketPsych); `align`/`clean` build the stock-day panel with a `member` flag. **Shared engine, walk-forward folds, the basic benchmarks (`equal_weight`, `mean_variance`, S&P500 reference) and the `train`/`eval`/`report` workflows are implemented.** `gbrt`, `blb` and `rl` are placeholders with their final interfaces.
+**Status: data pipeline implemented** (LSEG retrieval, top-50 universe, LSEG prices/fundamentals, Yahoo index/yield series, MarketPsych); `align`/`clean` build the stock-day panel with a `member` flag. **Shared engine, walk-forward folds, the benchmarks `equal_weight`, `mean_variance`, `gbrt` and the S&P500 reference, and the `train`/`eval`/`report` workflows are implemented.** `blb` and `rl` are placeholders with their final interfaces.
 
 ## Project
 
@@ -25,7 +25,7 @@ src/factor_weaver/
 │   ├── market.py     #   processed panel -> Market arrays, upto(t), rebalance days
 │   └── backtest.py   #   accounting: mark, rebalance, net, run, buy_and_hold
 ├── models/           # MODULE 3: weight-producing models; __init__.py = Model(make, fit) contract, REGISTRY, fitted-state helpers
-│   ├── benchmarks/   #   equal_weight, mean_variance, optimize (shared covariance + tangency), gbrt and blb (placeholders)
+│   ├── benchmarks/   #   equal_weight, mean_variance, optimize (shared window, covariance + tangency), gbrt, blb (placeholder)
 │   └── rl/           #   env, model, ppo, policy (placeholders)
 └── eval/             # MODULE 4: folds (walk-forward), metrics
 
@@ -56,7 +56,7 @@ tests/                # pytest checks (universe/prices tests synthetic)
 | `docs/methodology.md`  | Environment setup, model architecture, evaluation plan                    |
 | `docs/models.md`       | Per-model docs: replication targets, methods, configs, engine equivalence |
 | `docs/data.md`         | Variables, sources (LSEG, Yahoo, MarketPsych)                             |
-| `docs/literature.md`   | 48 annotated references organized by research point with inline citations |
+| `docs/literature.md`   | 47 annotated references organized by research point with inline citations |
 | `todo.md`              | Current pending items                                                     |
 
 ## Dependencies
@@ -67,7 +67,7 @@ tests/                # pytest checks (universe/prices tests synthetic)
 - Technical: computed in `build/technical.py` from `prices.parquet`, market cap, and quarterly shares to `data/interim/technical.parquet`.
 - Behavioral: MarketPsych file API raw slices in `data/raw/marketpsych/`; `build/behavioral.py` clips to `[marketpsych.start, end)`, dedupes slices, computes daily `sentiment` and `attention` (`docs/features.md`, NaN when undefined) per PermID, and maps them to its universe RIC(s) in `data/interim/behavioral.parquet`.
 - Panel: `build/panel.py` `align` writes the stock-day grid (every stock that is ever a member × every `^SP500TR` trading day it has a price, plus member days without a price; `member` flags the top-50 days of its quarter; `close`, `ret`, market columns `rf`/`mkt_ret`/`vix`, raw features and `fund_date`, NaN kept) to `data/interim/panel.parquet`; `clean` ranks features per date to [-1, 1] over tradable member rows, NaN → 0, `fund_date` raw (days, NaN kept), delisting tails (`close` NaN) masked, non-member rows (return history only) left NaN in the ranked columns, prices/returns/market columns untouched, plus `*_n` model inputs in [-1, 1] (`ret_n`/`fund_date_n` ranked, `fund_date_n` missing → 1; `mkt_ret_n`/`rf_n`/`vix_n` winsorized at 1%/99% and min-max scaled, percentiles fitted before `clean.fit_end`), to `data/processed/panel.parquet`. `build prices` applies the `^SP500TR` calendar and adds `ret`; Yahoo series are fetched from `yahoo.start`.
-- Engine/evaluation (per `docs/models.md`): `engine/market.py` is the only reader of `data/processed/panel.parquet` outside the data pipeline; scikit-learn (Ledoit–Wolf, later GBRT), PyPortfolioOpt (tangency optimizer), mlflow (tracking; sqlite store `experiments/mlflow.db`, artifacts `experiments/mlruns`) — declared in `pyproject.toml`, imported inside functions (slow imports). The engine holds stocks only and cash earns nothing; `rf` (from the `^IRX` yield, not a price) serves Sharpe, Sortino and the tangency rate, `mkt_ret` the S&P500 reference.
+- Engine/evaluation (per `docs/models.md`): `engine/market.py` is the only reader of `data/processed/panel.parquet` outside the data pipeline; scikit-learn (Ledoit–Wolf, GBRT), PyPortfolioOpt (tangency optimizer), mlflow (tracking; sqlite store `experiments/mlflow.db`, artifacts `experiments/mlruns`) — declared in `pyproject.toml`, imported inside functions (slow imports). The engine holds stocks only and cash earns nothing; `rf` (from the `^IRX` yield, not a price) serves Sharpe, Sortino and the tangency rate, `mkt_ret` the S&P500 reference.
 - Dev: `uv sync` installs the project plus the `dev` dependency group into `.venv`; run checks with `uv run pytest tests/`, `ruff check .`, `pyright src`.
 
 ## Conventions
