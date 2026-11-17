@@ -34,3 +34,5 @@
   - [ ] define evaluation with a proper statistical test
 - admin
   - [ ] write a progress report: **deadline: November 22**
+  - issues for consultation
+    - [ ] GBRT are overfit on market-wide features and ignore stock-level features
