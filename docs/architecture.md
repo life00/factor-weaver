@@ -66,7 +66,7 @@ flowchart TB
   - provider: `(market up to today, weights held) → target weights`
   - `spec(cfg, name)`: the engine settings of `eval.yaml` overlaid with the model's `models.yaml` entry
   - `models.yaml: models` lists the runs; an entry's `model` key names the implementation in `models.REGISTRY` (default: its own name), so a variant is one more entry
-  - fitted state: `experiments/models/<name>/<year>/` with `state.json` (panel hash, spec, fold scheme) and `done`
+  - fitted state: `experiments/models/<name>/<year>/` with `state.json` (panel hash, spec, fold scheme; only the spec keys in `Model.fit_keys` must match) and `done`
 - walk-forward (`eval/folds.py`)
   - one `Fold(year, train, valid, test)` per test year of `eval.yaml: window`; index ranges into `Market.dates`
   - `fit` and `make` get `market.upto(last validation day)`

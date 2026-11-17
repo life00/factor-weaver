@@ -77,6 +77,7 @@ flowchart LR
 - `factor-weaver train [MODEL ...]`
   - for every model with a `fit` and every fold: fit into `experiments/models/<name>/<year>/`
   - `state.json`: the panel hash, spec and fold scheme the fit depends on; `done`: the fit finished
+  - only the spec keys `fit` reads must match the current config (`Model.fit_keys`, default the whole spec): gbrt is not refitted for a new `fees_bps`, rl is (costs enter its reward)
   - a finished fold is skipped; an unfinished one is fitted again in place, so a model can continue from what it saved
   - a fold fitted with another panel or config is never reused or deleted silently: `--refresh` refits it
 - `factor-weaver eval [MODEL ...]`

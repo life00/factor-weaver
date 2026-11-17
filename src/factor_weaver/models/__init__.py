@@ -34,6 +34,7 @@ Provider = Callable[[Market, np.ndarray], np.ndarray]
 class Model:
     make: Callable[[dict[str, Any], Market, Fold, Path], Provider]
     fit: Callable[[dict[str, Any], Market, Fold, Path], None] | None = None
+    fit_keys: tuple[str, ...] | None = None  # spec keys `fit` reads; None: the whole spec
 
 
 def _rl_make(*args: Any) -> Provider:
@@ -52,7 +53,7 @@ def _rl_fit(*args: Any) -> None:
 REGISTRY: dict[str, Model] = {
     "equal_weight": Model(equal_weight.make),
     "mean_variance": Model(mean_variance.make),
-    "gbrt": Model(gbrt.make, gbrt.fit),
+    "gbrt": Model(gbrt.make, gbrt.fit, gbrt.FIT_KEYS),
     "blb": Model(blb.make),
     "rl": Model(_rl_make, _rl_fit),
 }
@@ -103,10 +104,19 @@ def saved(path: Path) -> dict[str, Any] | None:
     return json.loads(file.read_text()) if file.exists() else None
 
 
+def current(cfg: dict[str, Any], name: str, have: dict[str, Any] | None) -> bool:
+    """A saved state matches the current panel, fold scheme and the spec keys `fit` reads."""
+    want, keys = state(cfg, name), get(cfg, name).fit_keys
+    if have is None or keys is None:
+        return have == want
+    return have | {"spec": {k: have["spec"].get(k) for k in keys}} == want | {
+        "spec": {k: want["spec"].get(k) for k in keys}
+    }
+
+
 def ready(cfg: dict[str, Any], name: str, years: range) -> bool:
     """Every fold of a trainable model is fitted with the current panel and config."""
     dirs = [Path(cfg["models_out"]) / name / str(year) for year in years]
     if not all((d / "done").exists() for d in dirs):
         return False
-    want = state(cfg, name)
-    return all(saved(d) == want for d in dirs)
+    return all(current(cfg, name, saved(d)) for d in dirs)

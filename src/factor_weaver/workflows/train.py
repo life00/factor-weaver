@@ -1,7 +1,8 @@
 """Training workflow: `factor-weaver train [MODEL ...]` fits models on each walk-forward fold.
 
 One unit of work per model and test year, in <models_out>/<name>/<year>/:
-- state.json: the panel, spec and fold scheme the fit depends on, written before fitting
+- state.json: the panel, spec and fold scheme of the fit, written before fitting; only the
+  spec keys `fit` reads (Model.fit_keys) must match the current config
 - done: the fit finished
 A finished fold is skipped and an unfinished one is fitted again in place, so the model can
 continue from what it saved. A fold fitted with another panel or config is reported, never
@@ -33,11 +34,11 @@ def add_arguments(sub: Any) -> None:
     parser.set_defaults(func=run, configs=("data", "eval", "models"))
 
 
-def _status(path: Path, want: dict[str, Any], refresh: bool) -> str:
+def _status(cfg: dict[str, Any], name: str, path: Path, refresh: bool) -> str:
     have = models.saved(path)
     if refresh or have is None:
         return "fresh"
-    if have != want:
+    if not models.current(cfg, name, have):
         return "stale"
     return "done" if (path / "done").exists() else "resume"
 
@@ -52,7 +53,7 @@ def run(cfg: dict[str, Any], args: argparse.Namespace) -> None:
             log.info("%s: nothing to train", name)
             continue
         want, root = models.state(cfg, name), Path(cfg["models_out"]) / name
-        status = {year: _status(root / str(year), want, args.refresh) for year in years}
+        status = {year: _status(cfg, name, root / str(year), args.refresh) for year in years}
         if "stale" in status.values():
             models.skip(name, named, "fitted with another panel or config; --refresh refits")
             continue

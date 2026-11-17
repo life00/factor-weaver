@@ -74,6 +74,10 @@ def _model(spec: dict[str, Any], depth: int, rate: float, trees: int) -> Any:
     )
 
 
+# spec keys fit reads (models.Model.fit_keys): changing any other key needs no refit
+FIT_KEYS = ("rebalance", "inputs", "depth", "learning_rate", "trees", "huber_quantile")
+
+
 def fit(spec: dict[str, Any], market: Market, fold: Fold, path: Path) -> None:
     """Estimate on the training years, choose depth, learning rate and number of trees by
     validation MSE (GKX Sec. 1.1, Appendix E), and save the model under `path`.
