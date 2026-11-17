@@ -129,12 +129,12 @@ t-statistics from Lewellen (2015) Table 2 (stocks above the NYSE median, 15-vari
 - model inputs beside the raw columns (`*_n`, all in $[-1, 1]$; raw `ret`, `fund_date`, `rf`, `mkt_ret`, `vix` kept for the engine)
   - `ret_n`: ranked per date like the features, missing → 0
   - `fund_date_n`: ranked per date; missing (no report in force, staler than any report) → 1, the stale end; ranking keeps which stocks have not reported yet this season, not the absolute age
-  - `mkt_ret_n`, `rf_n`, `vix_n`: one rule, $\tanh(\alpha (x - \mu_t) / \sigma_t)$, the Wasserstein tanh-estimator ([guimera-cuevas-2024-adaptive-tanh-estimators] eq. 9)
-    - $\mu_t$, $\sigma_t$: expanding-window mean and standard deviation of the series' own history, at least 756 trading days (36 months), as Kelly, Malamud & Zhou (2024, sec. 6.1) standardize the Goyal–Welch predictors (incl. the T-bill rate `tbl`, stock variance `svar` and the lagged market return)
-    - $\tanh$: robust to outliers, bounded to $[-1, 1]$
-    - $\alpha$ per column: minimizes the 1-Wasserstein distance between the output and a standard Gaussian truncated at $q = 0.001$, rescaled to $[-1, 1]$ (eq. 7–8; reproduces the paper's Table 2 Normal spread 0.33); fitted once on the panel dates before `clean.spread_end` (2010, the first walk-forward training window), so validation and test years never enter it; 1998–2009: `rf` 0.14, `mkt_ret` 0.33, `vix` 0.23
-    - windows run over the whole `extra_prices` history from 1994, so they are filled before the panel starts; point-in-time, no refit per fold
-- rejected: z-scores after 1%/99% winsorizing ([lewellen-2015-cross-section-expected-returns]); keeps magnitudes, but with 50 stocks a single outlier shifts the mean and SD
+  - `mkt_ret_n`, `rf_n`, `vix_n`: one rule, winsorized at the 1st and 99th percentiles [lewellen-2015-cross-section-expected-returns], then min-max scaled to $[-1, 1]$ ([wang-2026-drl-equity-trading-forward-retraining] eq. 1, without the log)
+    - $2 \cdot (\operatorname{clip}(x, q_{0.01}, q_{0.99}) - q_{0.01}) / (q_{0.99} - q_{0.01}) - 1$: after winsorizing, the percentiles are the min and max
+    - no log: the paper logs price levels against exponential growth; none of the three is a growing price level, and `rf` (`^IRX` ≤ 0 in March 2020) has no log
+    - percentiles fitted once on the panel dates before `clean.fit_end` (2010, the first walk-forward training window), so validation and test years never enter them; later values are clipped to the fitted range; 1998–2009: `rf` yield 0.025%–6.1%, `mkt_ret` −3.8%–3.9%, `vix` 10.4–59.7
+    - Lewellen winsorizes characteristics per month across stocks and Wang & Zhang scale log price levels to $[0, 1]$; applying both to a market time series, the $[-1, 1]$ target and the fit window are project choices
+    - clipped days: about 2% per column in 1998–2009; from 2010 `rf_n` 15% (zero-rate years fall below the 1998–2009 1st percentile, all −1), `vix_n` 3%, `mkt_ret_n` 1%
 
 ## Rejected
 

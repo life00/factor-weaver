@@ -7,7 +7,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from factor_weaver.data.build import panel
 from factor_weaver.data.build.behavioral import FEATURES as BEHAVIORAL_FEATURES
 from factor_weaver.data.build.fundamental import FUNDAMENTAL_FEATURES
 from factor_weaver.data.build.panel import FEATURES, RANKED, align_panel, clean_panel
@@ -31,7 +30,7 @@ def _cfg(tmp_path: Path) -> dict[str, Any]:
         "fundamental": {"out": p["f"]},
         "behavioral": {"out": p["b"]},
         "align": {"out": p["a"], "fundamental_max_age_days": 365},
-        "clean": {"out": p["c"], "spread_end": "2020-10-01"},
+        "clean": {"out": p["c"], "fit_end": "2020-10-01"},
     }
 
 
@@ -128,13 +127,10 @@ def test_fundamentals_enter_next_trading_day_and_expire(aligned: pd.DataFrame) -
     assert aligned.xs("C")["asset_growth"].isna().all()
 
 
-def test_clean_ranks_tradable_members_and_leaves_prices(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_clean_ranks_tradable_members_and_leaves_prices(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
-    monkeypatch.setattr(panel, "NORM_MIN_DAYS", 5)
-    monkeypatch.setattr(panel, "_spread", lambda z: 1.0)  # unit spread: checked below
-    days = pd.bdate_range("2019-12-02", "2020-01-03")  # history before the panel dates
+    cfg["universe"]["start"], cfg["clean"]["fit_end"] = "2019-12-02", "2020-01-01"
+    days = pd.bdate_range("2019-12-02", "2020-01-03")  # December fits, January is out of sample
     t = np.arange(len(days))
     sp, irx, vix = 1000 * np.cumprod(1 + 0.01 * np.sin(t)), 1 + 0.1 * np.cos(t), 20 + np.sin(t)
     pd.concat(
@@ -172,17 +168,19 @@ def test_clean_ranks_tradable_members_and_leaves_prices(
 
     assert out["ret_n"].tolist() == [0.0, 1.0, -1.0, 0.0, 0.0, 0.0]
     assert out["fund_date_n"].tolist() == [1.0, 1.0, -1.0, 1.0, 1.0, 1.0]  # missing → stale
-    last = out.iloc[-1]  # 2020-01-03, the last history day: expanding = whole series
-    assert last["vix_n"] == pytest.approx(np.tanh((vix[-1] - vix.mean()) / vix.std(ddof=1)))
-    prev = irx[:-1]  # rf on day t uses the yield of t-1
-    assert last["rf_n"] == pytest.approx(np.tanh((prev[-1] - prev.mean()) / prev.std(ddof=1)))
-    assert out[["rf_n", "mkt_ret_n", "vix_n"]].abs().lt(1).all().all()
+    fit = days < "2020-01-01"
 
-    monkeypatch.setattr(panel, "NORM_MIN_DAYS", len(days) + 1)
-    with pytest.raises(RuntimeError, match="extra-price days"):
+    def scaled(x: np.ndarray) -> float:  # last value, clipped to the fit percentiles
+        lo, hi = np.nanquantile(x[fit], [0.01, 0.99])
+        return float((np.clip(x[-1], lo, hi) - lo) / (hi - lo) * 2 - 1)
+
+    last = out.iloc[-1]  # 2020-01-03
+    assert last["vix_n"] == pytest.approx(scaled(vix))
+    rf = np.r_[np.nan, irx[:-1]] / 100 / 252  # rf on day t uses the yield of t-1
+    assert last["rf_n"] == pytest.approx(scaled(rf))
+    assert out[["rf_n", "mkt_ret_n", "vix_n"]].abs().le(1).all().all()
+
+    extra = pd.read_parquet(cfg["extra_prices"]["out"])
+    extra.drop(extra.index[-1]).to_parquet(cfg["extra_prices"]["out"])  # no VIX on 2020-01-03
+    with pytest.raises(RuntimeError, match="market inputs missing"):
         clean_panel(cfg)
-
-
-def test_spread_matches_paper_gaussian() -> None:
-    z = np.random.default_rng(0).standard_normal(100_000)
-    assert panel._spread(z) == pytest.approx(0.3328, abs=0.01)  # Table 2, Normal

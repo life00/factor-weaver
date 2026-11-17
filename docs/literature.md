@@ -74,9 +74,9 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
   - cross-sectional rank transformation (`clean` step; see `docs/features.md`)
     - Kelly, Pruitt & Su (2019): ranks each characteristic across stocks every month and maps it to [−0.5, 0.5] for its insensitivity to outliers; results qualitatively unchanged without the transformation; source for the per-date rank normalization of the stock features
     - Freyberger, Neuhierl & Weber (2020): rank-transforms each characteristic across stocks every month to the unit interval; insensitive to outliers and based on relative rather than absolute values, as in portfolio sorts; source for the per-date rank normalization of the stock features
-  - backward-looking standardization and tanh squashing (`clean` market inputs)
-    - Kelly, Malamud & Zhou (2024): standardize the Goyal–Welch predictors (incl. the lagged market return) by an expanding-window historical standard deviation (36-month minimum), preserving the out-of-sample nature of forecasts; source for the expanding-window statistics of `mkt_ret_n`, `rf_n`, `vix_n`
-    - Guimerà Cuevas & Schmid (2024): tanh of the standardized feature, $\tanh(\alpha (x - \mu) / \sigma)$, as robust feature normalization bounded to $[-1, 1]$; its Wasserstein tanh-estimator (spread $\alpha$ fitted per feature against a truncated Gaussian target) is the squashing of `mkt_ret_n`, `rf_n`, `vix_n`
+  - winsorizing and min-max scaling (`clean` market inputs)
+    - Lewellen (2015): winsorizes all characteristics except returns monthly at their 1st and 99th percentiles; source for the 1%/99% bounds of `mkt_ret_n`, `rf_n`, `vix_n`
+    - Wang & Zhang (2026): log min-max scaling of price-level inputs for actor-critic DRL agents (incl. PPO) on 20 large S&P 500 stocks, with walk-forward retraining; source for the min-max scaling of `mkt_ret_n`, `rf_n`, `vix_n` (without the log)
 - model architecture
   - encoder
     - Xue & Ye (2025): cross-stock transformer attention to capture inter-asset correlations; attention mechanism provides built-in interpretability
@@ -117,14 +117,12 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
 - Frazzini, A., Israel, R., & Moskowitz, T. J. (2018). Trading Costs. _SSRN_. <https://papers.ssrn.com/sol3/papers.cfm?abstract_id=3229719>
 - Freyberger, J., Neuhierl, A., & Weber, M. (2020). Dissecting Characteristics Nonparametrically. _The Review of Financial Studies_, _33_(5), 2326-2377. <https://doi.org/10.1093/rfs/hhz123>
 - González-Cortés, D., Onieva, E., Pastor, I., Trinchera, L., & Wu, J. (2024). Portfolio construction using explainable reinforcement learning. _Expert Systems_, _41_(11), e13667. <https://doi.org/10.1111/exsy.13667>
-- Guimerà Cuevas, F., & Schmid, H. (2024). Robust Non-linear Normalization of Heterogeneous Feature Distributions with Adaptive Tanh-Estimators. _Proceedings of the 27th International Conference on Artificial Intelligence and Statistics_, PMLR _238_, 406-414. <https://proceedings.mlr.press/v238/guimera-cuevas24a.html>
 - Gu, S., Kelly, B., & Xiu, D. (2020). Empirical Asset Pricing via Machine Learning. _The Review of Financial Studies_, _33_(5), 2223-2273. <https://doi.org/10.1093/rfs/hhaa009>
 - Gunjan, A., & Bhattacharyya, S. (2022). A brief review of portfolio optimization techniques. _Artificial Intelligence Review_, _56_(5), 3847-3886. <https://doi.org/10.1007/s10462-022-10273-7>
 - Fama, E. F., & French, K. R. (2015). A five-factor asset pricing model. _Journal of Financial Economics_, _116_(1), 1-22. <https://doi.org/10.1016/j.jfineco.2014.10.010>
 - He, G., & Litterman, R. (2002). The Intuition Behind Black-Litterman Model Portfolios. _SSRN_. <https://consensus.app/papers/details/4719e06784f95085930da2f2e115adb3/>
 - Heston, S. L., & Sinha, N. R. (2017). News vs. Sentiment: Predicting Stock Returns from News Stories. _Financial Analysts Journal_, _73_(3), 67-83. <https://doi.org/10.2469/faj.v73.n3.3>
 - Jo, Y.-S., et al. (2026). Rethinking Variable Importance in Machine Learning: An Economic Perspective on Empirical Asset Pricing. _Financial Analysts Journal_. <https://consensus.app/papers/details/54b526c659a559cf8f981cd4bf0d38f6/>
-- Kelly, B. T., Malamud, S., & Zhou, K. (2024). The Virtue of Complexity in Return Prediction. _The Journal of Finance_, _79_(1), 459-503. <https://doi.org/10.1111/jofi.13298>
 - Kelly, B. T., Pruitt, S., & Su, Y. (2019). Characteristics are covariances: A unified model of risk and return. _Journal of Financial Economics_, _134_(3), 501-524. <https://doi.org/10.1016/j.jfineco.2019.05.001>
 - Kirtac, K., & Germano, G. (2024). Sentiment trading with large language models. _Finance Research Letters_, _62_, 105227. <https://doi.org/10.1016/j.frl.2024.105227>
 - Kirtac, K., & Germano, G. (2025). Large language models in finance: what is financial sentiment? _arXiv:2503.03612_. <https://doi.org/10.48550/arXiv.2503.03612>
@@ -146,6 +144,7 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
 - Sutiene, K., Schwendner, P., Sipos, C., Lorenzo, L., Mirchev, M., Lameski, P., Kabasinskas, A., Tidjani, C., Ozturkkal, B., & Cerneviciene, J. (2024). Enhancing portfolio management using artificial intelligence: Literature review. _Frontiers in Artificial Intelligence_, _7_, 1371502. <https://doi.org/10.3389/frai.2024.1371502>
 - Tetlock, P. C., Saar-Tsechansky, M., & Macskassy, S. (2008). More than Words: Quantifying Language to Measure Firms' Fundamentals. _The Journal of Finance_, _63_(3), 1437-1467. <https://doi.org/10.1111/j.1540-6261.2008.01362.x>
 - Vozlyublennaia, N. (2014). Investor attention, index performance, and return predictability. _Journal of Banking and Finance_, _41_, 17-35. <https://doi.org/10.1016/j.jbankfin.2013.12.010>
+- Wang, B., & Zhang, X. (2026). Deep Reinforcement Learning for Equity Trading: Benchmarking Actor-Critic Methods with Forward Retraining. _arXiv:2609.31870_. <https://arxiv.org/abs/2609.31870>
 - Wang, Z., Huang, B., Tu, S., Zhang, K., & Xu, L. (2021). DeepTrader: A deep reinforcement learning approach for risk-return balanced portfolio management with market conditions embedding. _Proceedings of the AAAI Conference on Artificial Intelligence_, _35_(1), 643–650. <https://doi.org/10.1609/aaai.v35i1.16144>
 - Xue, P., & Ye, Y. (2025). Attention-enhanced reinforcement learning for dynamic portfolio optimization. _Intelligent Systems with Applications_, _29_, 200622. <https://doi.org/10.1016/j.iswa.2025.200622>
 - Yan, X., & Zheng, L. (2017). Fundamental Analysis and the Cross-Section of Stock Returns: A Data-Mining Approach. _Review of Financial Studies_, _30_(4), 1382-1423. <https://doi.org/10.1093/rfs/hhx001>

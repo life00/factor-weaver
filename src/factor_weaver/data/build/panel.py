@@ -28,11 +28,11 @@ the engine reads close.isna() as delisted. Model inputs beside them, all in [-1,
 - ret_n: ret ranked the same way, missing → 0
 - fund_date_n: fund_date ranked the same way (1 = stalest), missing → 1 (no report in
   force is staler than any report)
-- rf_n, mkt_ret_n, vix_n: tanh(alpha * (x - mean) / sd), the Wasserstein
-  tanh-estimator [guimera-cuevas-2024-adaptive-tanh-estimators] eq. 9; mean and sd over
-  an expanding window of the full <extra_prices.out> history, at least <NORM_MIN_DAYS>
-  days (Kelly, Malamud & Zhou 2024, sec. 6.1); alpha per column, fitted once on the
-  panel dates before <clean.spread_end> (the first walk-forward training window)
+- rf_n, mkt_ret_n, vix_n: winsorized at the 1st and 99th percentiles
+  [lewellen-2015-cross-section-expected-returns], then min-max scaled to [-1, 1]
+  [wang-2026-drl-equity-trading-forward-retraining] eq. 1 without the log; percentiles
+  fitted once on the panel dates before <clean.fit_end> (the first walk-forward training
+  window), later values clipped to them
 """
 
 import logging
@@ -41,8 +41,6 @@ from typing import Any, cast
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize_scalar
-from scipy.stats import norm
 
 from factor_weaver.data import store
 from factor_weaver.data.build.behavioral import FEATURES as BEHAVIORAL_FEATURES
@@ -57,8 +55,7 @@ MARKET = ["rf", "mkt_ret", "vix"]
 FEATURES = [*TECHNICAL_FEATURES, *FUNDAMENTAL_FEATURES, "fund_date", *BEHAVIORAL_FEATURES]
 RANKED = [f for f in FEATURES if f != "fund_date"]
 COLS = ["date", "ric", "permid", "close", "ret", *MARKET, *FEATURES]
-NORM_MIN_DAYS = 756  # 36 months of trading days (Kelly, Malamud & Zhou 2024)
-SPREAD_Q = 0.001  # Gaussian target truncated at q [guimera-cuevas-2024-adaptive-tanh-estimators]
+WINSOR = [0.01, 0.99]  # [lewellen-2015-cross-section-expected-returns]
 
 
 def _read(path: str, columns: list[str] | None = None) -> pd.DataFrame:
@@ -86,21 +83,6 @@ def _market(cfg: dict[str, Any]) -> pd.DataFrame:
             "vix": wide[VIX_SYMBOL],
         }
     )
-
-
-def _spread(z: np.ndarray) -> float:
-    """Spread alpha minimizing the 1-Wasserstein distance between tanh(alpha * z) and a
-    standard Gaussian truncated at SPREAD_Q, rescaled to [-1, 1] (eq. 7-8, bounded Brent).
-    """
-    t = np.linspace(-1, 1, 2001)
-    target = (norm.cdf(t * norm.ppf(1 - SPREAD_Q)) - SPREAD_Q) / (1 - 2 * SPREAD_Q)
-    z = np.sort(z)
-
-    def loss(a: float) -> float:
-        cdf = np.searchsorted(np.tanh(a * z), t, side="right") / len(z)
-        return float(np.abs(target - cdf).mean() * 2)  # integral over [-1, 1]
-
-    return float(cast(Any, minimize_scalar(loss, bounds=(0.01, 5), method="bounded")).x)
 
 
 def align_panel(cfg: dict[str, Any]) -> None:
@@ -189,16 +171,14 @@ def clean_panel(cfg: dict[str, Any]) -> None:
         df[f] = (rank - 1).div(n - 1).mul(2).sub(1).fillna(fill)  # n == 1 → 0/0 → fill
 
     m = _market(cfg)
-    w = m.expanding(min_periods=NORM_MIN_DAYS)
-    z = (m - w.mean()) / w.std()
-    start, end = pd.Timestamp(cfg["universe"]["start"]), pd.Timestamp(cfg["clean"]["spread_end"])
-    fit = z.loc[(z.index >= start) & (z.index < end)]
-    alpha = pd.Series({c: _spread(fit[c].dropna().to_numpy()) for c in z})
-    log.info("tanh spreads: %s", ", ".join(f"{c} {a:.3f}" for c, a in alpha.items()))
-    z = cast(pd.DataFrame, np.tanh(z * alpha)).add_suffix("_n")
-    df = df.merge(z, left_on="date", right_index=True, how="left")
-    if df[z.columns].isna().to_numpy().any():
-        raise RuntimeError(f"market inputs need {NORM_MIN_DAYS} extra-price days before the panel")
+    start, end = pd.Timestamp(cfg["universe"]["start"]), pd.Timestamp(cfg["clean"]["fit_end"])
+    lo, hi = m.loc[(m.index >= start) & (m.index < end)].quantile(WINSOR).to_numpy()
+    bounds = ", ".join(f"{c} [{a:.4g}, {b:.4g}]" for c, a, b in zip(m, lo, hi))
+    log.info("winsor bounds: %s", bounds)
+    m = (m.clip(lo, hi, axis=1) - lo) / (hi - lo) * 2 - 1
+    df = df.merge(m.add_suffix("_n"), left_on="date", right_index=True, how="left")
+    if df[[f"{c}_n" for c in MARKET]].isna().to_numpy().any():
+        raise RuntimeError("market inputs missing on panel dates; check extra-prices")
     path = Path(cfg["clean"]["out"])
     store.write_parquet(df, path)
     log.info("wrote %s (%d rows, %d features ranked)", path, len(df), len(RANKED))
