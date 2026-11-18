@@ -20,6 +20,7 @@
   - [x] technical + fundamental features: consider reducing frequency
     - kept daily: windows already monthly-scale (Lewellen, GKX, Medhat); sentiment window 7 → 28 days
   - [x] train/test split: research the literature on optimal split strategy
+  - [ ] attention: why barely any correlation? consider increasing period
 - workflow
   - [x] refactor cli workflow logic to be more consistent (fetch/build split, manifest + caching)
   - [x] standardize logging across the whole project
@@ -28,13 +29,12 @@
 - models + eval
   - [x] shared engine + 1/N + S&P500 reference + mean_variance + optimize + train/eval/report workflows + MLflow + tests
   - [x] gbrt (GKX GBRT)
+    - [ ] GBRT are overfit on market-wide features and ignore stock-level features
+    - [ ] GBRT excessive trading
+    - [ ] why is GBRT worse than mean variance even without fees?
   - [ ] blb (Kolm & Ritter BLB)
   - [ ] models/rl/ env, model, ppo, policy adapter (warm-started folds, resumable training)
   - [ ] variants: feature-group ablations, cost sensitivity, rebalance frequency (one `models.yaml` entry each)
   - [ ] define evaluation with a proper statistical test
 - admin
   - [ ] write a progress report: **deadline: November 22**
-  - issues for consultation
-    - [ ] GBRT are overfit on market-wide features and ignore stock-level features
-    - [ ] GBRT excessive trading
-    - [ ] why is GBRT worse than mean variance even without fees?
