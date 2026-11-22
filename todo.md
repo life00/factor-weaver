@@ -37,4 +37,4 @@
   - [ ] variants: feature-group ablations, cost sensitivity, rebalance frequency (one `models.yaml` entry each)
   - [ ] define evaluation with a proper statistical test
 - admin
-  - [ ] write a progress report: **deadline: November 22**
+  - [x] write a progress report: **deadline: November 22**
