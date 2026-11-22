@@ -1,55 +1,75 @@
-**Work In Progress**
----
-
 # Factor Weaver
 
-Master's thesis developing a reinforcement learning framework for portfolio management that integrates price, technical, fundamental, and behavioral (attention & sentiment) features across a dynamic equity universe of the top 50 S&P500 constituents. Uses an actor-critic architecture trained via PPO to output portfolio weights (no short-selling) maximizing risk-adjusted returns (Sharpe) under transaction costs, evaluated against benchmarks like equal-weight and mean-variance.
+Multi-factor deep reinforcement learning for portfolio management. Master's thesis project, work in progress.
+
+A PPO actor-critic policy allocates a dynamic top-50 S&P 500 universe from technical, fundamental and behavioral features. Portfolios are long-only and net of transaction costs. The policy is compared in a walk-forward backtest against benchmark models, including gradient-boosted regression trees (GBRT) and Black–Litterman–Bayes (BLB).
+
+## Architecture
 
 ```mermaid
 flowchart LR
-  sources["sources<br/>LSEG · Yahoo · MarketPsych"] --> data["data pipeline<br/>fetch → build"]
-  data --> panel[("panel + prices<br/>dynamic top-50 universe")]
-  panel --> models["models<br/>RL policy + benchmarks"]
-  panel --> engine
-  models --> engine["shared daily<br/>engine"]
-  engine --> results["metrics · equity curves<br/>MLflow · report"]
+  sources[("LSEG<br/>Yahoo<br/>MarketPsych")]
+
+  subgraph data["data"]
+    direction TB
+    fetch["<b>fetch</b><br/>cached raw data"]
+    build["<b>build</b><br/>universe · prices<br/>features · panel"]
+    fetch --> build
+  end
+
+  panel[("stock-day<br/>panel")]
+  market["<b>market</b><br/>point-in-time view"]
+  folds["<b>walk-forward</b><br/>yearly folds"]
+
+  subgraph models["models"]
+    direction TB
+    ew["<b>1/N</b><br/>equal weight"]
+    mv["<b>mean-variance</b><br/>tangency portfolio"]
+    gbrt["<b>GBRT</b><br/>forecasts + tangency"]
+    blb["<b>BLB</b><br/>Black–Litterman–Bayes"]
+    rl["<b>RL</b><br/>transformer · PPO"]
+    ew ~~~ mv ~~~ gbrt ~~~ blb ~~~ rl
+  end
+
+  backtest["<b>backtest</b><br/>costs · exits · cap"]
+  metrics["<b>metrics</b><br/>Sharpe · drawdown"]
+  mlflow[("MLflow")]
+
+  sources --> data --> panel --> market --> models
+  folds --> models
+  models -- weights --> backtest --> metrics --> mlflow
+
+  classDef done fill:#dce8f5,stroke:#2a78d6,color:#2e3440
+  classDef todo fill:#fff,stroke:#9a958c,stroke-dasharray:4 3,color:#9a958c
+  classDef store fill:#f1eee8,stroke:#9a958c,color:#2e3440
+  class fetch,build,market,backtest,ew,mv,gbrt,folds,metrics done
+  class blb,rl todo
+  class sources,panel,mlflow store
+  style data fill:#fafafa,stroke:#9a958c
+  style models fill:#fafafa,stroke:#9a958c
 ```
 
-## Status
-
-- Implemented: data pipeline through the technical, fundamental, and behavioral feature builds (LSEG universe/prices/fundamentals, Yahoo index/yield series, MarketPsych); config, CLI and workflows (`data`, `report`); tests.
-- Implemented: `align` and `clean` panel builds.
-- Implemented: shared engine, walk-forward folds, the benchmarks (1/N, mean-variance, gradient-boosted regression trees `gbrt`, S&P500 reference), and the `train`, `eval` and `report` workflows.
-- Placeholders with final interfaces: `blb` (Black-Litterman-Bayes), `rl`.
-
-## Tech stack
-
-- Implemented: Python, pandas, pyarrow, lseg-data, yfinance, scikit-learn, PyPortfolioOpt, MLflow, YAML configs, ruff + pyright, pytest.
-- Planned: PyTorch, Gymnasium, hand-rolled PPO, cross-stock transformer, Dirichlet policy head.
+Dashed boxes are placeholders that already have their final interfaces. Every model is evaluated by the same engine.
 
 ## Usage
 
+Requires [uv](https://docs.astral.sh/uv/). Fetching raw data needs LSEG and MarketPsych credentials in `.env` (see [`.env.example`](.env.example)). Run the commands from the repository root.
+
 ```sh
-uv sync                                    # create/update .venv from uv.lock
-uv run factor-weaver data                  # run all steps (fetch then build)
-uv run factor-weaver data fetch [steps]    # raw data acquisition only (cached)
-uv run factor-weaver data build [steps]    # derived datasets only
-uv run factor-weaver data --list           # step/output status
-uv run factor-weaver data fetch --refresh  # refetch cached raw data
-uv run factor-weaver train [models ...]    # fit models on each walk-forward fold (--refresh refits)
-uv run factor-weaver eval [models ...]     # walk-forward backtest via the shared engine (MLflow run each)
-uv run factor-weaver report                # compare the latest eval runs per test window (MLflow)
+uv sync                              # install into .venv
+uv run factor-weaver data            # fetch raw data and build the panel
+uv run factor-weaver train [MODEL]   # fit models on each walk-forward fold
+uv run factor-weaver eval [MODEL]    # backtest models through the shared engine
+uv run factor-weaver report          # compare the latest eval runs
 ```
 
-Run from the repository root so the relative `config/` and `data/` paths resolve.
-Fetch steps are existence-cached (whole outputs and per-RIC/per-symbol price caches);
-`-v` logs every cache hit/fetch.
+Add `--help` to any command for its options.
 
 ## Documentation
 
-- [`docs/architecture.md`](docs/architecture.md) — modules, data pipeline, runtime flow
-- [`docs/data.md`](docs/data.md) — sample, variables, sources
-- [`docs/features.md`](docs/features.md) — feature set, definitions, normalization
-- [`docs/methodology.md`](docs/methodology.md) — environment, model architecture, evaluation
-- [`docs/models.md`](docs/models.md) — benchmarks + shared backtest engine
-- [`docs/literature.md`](docs/literature.md) — annotated references
+- [Architecture](docs/architecture.md)
+- [Data](docs/data.md)
+- [Features](docs/features.md)
+- [Methodology](docs/methodology.md)
+- [Models](docs/models.md)
+- [Literature](docs/literature.md)
