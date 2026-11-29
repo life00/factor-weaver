@@ -10,9 +10,10 @@ Per PermID on every calendar day d (MarketPsych publishes on weekends), with b =
 - sentiment = Σ b·s / Σ b over the 28 days ending d [tetlock-2008-more-than-words,
   heston-2017-news-vs-sentiment]; NaN when that buzz is 0. Four full weeks match the
   monthly rebalance and count every weekday equally.
-- attention = log(1 + B_d) − log(1 + median(B_{d-7}, …, B_{d-56})), B_d = Σ b over the
-  7 days ending d [da-2011-in-search-of-attention]
-Full windows only. Both are NaN without any vendor row in the 63 days the attention
+- attention = log(1 + B_d) − log(1 + median(B_{d-28}, …, B_{d-224})), B_d = Σ b over the
+  same 28 days: Da et al.'s week vs. prior-8-week median with the unit scaled to the
+  rebalance month [da-2011-in-search-of-attention, hillert-2014-media-makes-momentum]
+Full windows only. Both are NaN without any vendor row in the 252 days the attention
 window reads: an unmapped or uncovered company, not zero attention. NaN = undefined;
 the clean step fills it. The universe keeps one RIC per PermID per quarter; if a
 company's RIC changes over time, its features are broadcast to each of its RICs.
@@ -29,9 +30,8 @@ from factor_weaver.data import store
 
 log = logging.getLogger(__name__)
 
-WEEK = 7  # days, attention unit [da-2011-in-search-of-attention]
-WEEKS = 8  # prior weeks in the attention median
-SENTIMENT_DAYS = 28  # ≈ monthly rebalance; monthly aggregation [heston-2017-news-vs-sentiment] fn 7
+WINDOW = 28  # days ≈ monthly rebalance; monthly aggregation [heston-2017-news-vs-sentiment] fn 7
+PRIOR = 8  # prior windows in the attention median [da-2011-in-search-of-attention]
 FEATURES = ["sentiment", "attention"]
 OUT_COLS = ["date", "ric", "permid", *FEATURES]
 
@@ -43,12 +43,11 @@ def _features(g: pd.DataFrame, days: pd.DatetimeIndex) -> pd.DataFrame:
     seen = buzz.notna()
     b = buzz.fillna(0.0)
     s = cast(pd.Series, g["sentiment"]).where(b > 0).fillna(0.0)
-    week = cast(pd.Series, b.rolling(WEEK, min_periods=WEEK).sum())
-    window = b.rolling(SENTIMENT_DAYS, min_periods=SENTIMENT_DAYS).sum()
-    net = (b * s).rolling(SENTIMENT_DAYS, min_periods=SENTIMENT_DAYS).sum()
-    prior = pd.concat([week.shift(WEEK * k) for k in range(1, WEEKS + 1)], axis=1)
-    covered = seen.rolling(WEEK * (WEEKS + 1), min_periods=1).sum() > 0
-    attention = np.log1p(week) - np.log1p(prior.median(axis=1, skipna=False))
+    window = cast(pd.Series, b.rolling(WINDOW, min_periods=WINDOW).sum())
+    net = (b * s).rolling(WINDOW, min_periods=WINDOW).sum()
+    prior = pd.concat([window.shift(WINDOW * k) for k in range(1, PRIOR + 1)], axis=1)
+    covered = seen.rolling(WINDOW * (PRIOR + 1), min_periods=1).sum() > 0
+    attention = np.log1p(window) - np.log1p(prior.median(axis=1, skipna=False))
     return pd.DataFrame(
         {
             "date": days,

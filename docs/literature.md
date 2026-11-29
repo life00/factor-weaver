@@ -23,7 +23,7 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
   - behavioral (MarketPsych buzz and sentiment; see `docs/features.md`)
     - attention
       - Da, Engelberg & Gao (2011): abnormal attention (log search volume against its 8-week median) predicts +18.7 bps next week per SD, largely reversed within a year, only in the smaller half of the Russell 3000; construction for abnormal buzz
-      - Heston & Sinha (2017): firms with and without news earn different returns, but not in the largest size decile (t = 0.18)
+      - Hillert, Jacobs & Müller (2014): momentum is 0.68%/month stronger among stocks with high monthly excess newspaper coverage (t = 3.70), sample above the first NYSE size decile; no coverage effect without prior returns; attention as a conditioning input
     - sentiment
       - Tetlock, Saar-Tsechansky & Macskassy (2008): negative words in news about S&P 500 firms predict low earnings and next-day returns (−3.2 bps per SD); canonical firm-level news sentiment
       - Heston & Sinha (2017): Thomson Reuters neural-network news sentiment; daily news predicts returns for 1–2 days, weekly news for 13 weeks, monthly aggregation similar (footnote 7); justifies the 4-week window
@@ -121,6 +121,7 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
 - Fama, E. F., & French, K. R. (2015). A five-factor asset pricing model. _Journal of Financial Economics_, _116_(1), 1-22. <https://doi.org/10.1016/j.jfineco.2014.10.010>
 - He, G., & Litterman, R. (2002). The Intuition Behind Black-Litterman Model Portfolios. _SSRN_. <https://consensus.app/papers/details/4719e06784f95085930da2f2e115adb3/>
 - Heston, S. L., & Sinha, N. R. (2017). News vs. Sentiment: Predicting Stock Returns from News Stories. _Financial Analysts Journal_, _73_(3), 67-83. <https://doi.org/10.2469/faj.v73.n3.3>
+- Hillert, A., Jacobs, H., & Müller, S. (2014). Media Makes Momentum. _The Review of Financial Studies_, _27_(12), 3467-3501. <https://doi.org/10.1093/rfs/hhu061>
 - Jo, Y.-S., et al. (2026). Rethinking Variable Importance in Machine Learning: An Economic Perspective on Empirical Asset Pricing. _Financial Analysts Journal_. <https://consensus.app/papers/details/54b526c659a559cf8f981cd4bf0d38f6/>
 - Kelly, B. T., Pruitt, S., & Su, Y. (2019). Characteristics are covariances: A unified model of risk and return. _Journal of Financial Economics_, _134_(3), 501-524. <https://doi.org/10.1016/j.jfineco.2019.05.001>
 - Kirtac, K., & Germano, G. (2024). Sentiment trading with large language models. _Finance Research Letters_, _62_, 105227. <https://doi.org/10.1016/j.frl.2024.105227>

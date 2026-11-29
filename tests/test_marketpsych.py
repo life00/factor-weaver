@@ -627,35 +627,35 @@ def test_build_behavioral_sentiment_pools_buzz_weighted_window(tmp_path):
     assert pd.Timestamp("2022-01-30") not in got.index  # 28 days of zero buzz: undefined
 
 
-def test_build_behavioral_attention_against_prior_eight_week_median(tmp_path):
+def test_build_behavioral_attention_against_prior_eight_window_median(tmp_path):
     assets_path = _assets(tmp_path)
     raw_dir = tmp_path / "mp"
     raw_dir.mkdir()
-    days = _days("2022-01-01", 70)
-    buzz = [float(i + 1) for i in range(70)]
-    _mp_rows(raw_dir / "2022.parquet", days, buzz, [0.1] * 70)
+    days = _days("2022-01-01", 260)
+    buzz = [float(i + 1) for i in range(260)]
+    _mp_rows(raw_dir / "2022.parquet", days, buzz, [0.1] * 260)
 
-    out = _build(tmp_path, assets_path, raw_dir, "2022-01-01", "2022-04-01")
+    out = _build(tmp_path, assets_path, raw_dir, "2022-01-01", "2023-01-01")
     got = out.set_index("date")["attention"]
 
-    def week(t):  # buzz summed over the 7 days ending on day index t
-        return sum(buzz[t - 6 : t + 1])
+    def window(t):  # buzz summed over the 28 days ending on day index t
+        return sum(buzz[t - 27 : t + 1])
 
-    prior = sorted(week(62 - 7 * k) for k in range(1, 9))
-    expected = np.log1p(week(62)) - np.log1p((prior[3] + prior[4]) / 2)
-    assert np.isnan(got[days[61]])  # day 62: the eighth prior week is incomplete
-    assert got[days[62]] == pytest.approx(expected)
+    prior = sorted(window(251 - 28 * k) for k in range(1, 9))
+    expected = np.log1p(window(251)) - np.log1p((prior[3] + prior[4]) / 2)
+    assert np.isnan(got[days[250]])  # day 251: the eighth prior window is incomplete
+    assert got[days[251]] == pytest.approx(expected)
 
 
 def test_build_behavioral_no_vendor_rows_in_window_is_missing(tmp_path):
     assets_path = _assets(tmp_path)
     raw_dir = tmp_path / "mp"
     raw_dir.mkdir()
-    days = _days("2022-01-01", 120)
-    _mp_rows(raw_dir / "2022.parquet", [*days[:10], days[110]], [1.0] * 10 + [5.0], [0.1] * 11)
+    days = _days("2022-01-01", 400)
+    _mp_rows(raw_dir / "2022.parquet", [*days[:10], days[390]], [1.0] * 10 + [5.0], [0.1] * 11)
 
-    out = _build(tmp_path, assets_path, raw_dir, "2022-01-01", "2022-05-01")
+    out = _build(tmp_path, assets_path, raw_dir, "2022-01-01", "2023-03-01")
     got = out.set_index("date")["attention"]
-    assert got[days[71]] == pytest.approx(0.0)  # quiet but covered: zero buzz is real
-    assert not set(days[72:110]) & set(got.index)  # 63 days without a row: no coverage
-    assert got[days[110]] == pytest.approx(np.log1p(5.0))
+    assert got[days[260]] == pytest.approx(0.0)  # quiet but covered: zero buzz is real
+    assert not set(days[261:390]) & set(got.index)  # 252 days without a row: no coverage
+    assert got[days[390]] == pytest.approx(np.log1p(5.0))

@@ -7,7 +7,7 @@ One stock-level feature set shared by all models (RL, `gbrt`, `blb`). Papers in 
 - why: standard characteristics of the canonical factor and ML literature, with evidence they predict returns in large stocks
   - [fama-2015-five-factor], [gu-2020-empirical-asset-pricing-ml], [lewellen-2015-cross-section-expected-returns], [medhat-2022-short-term-momentum]
 - behavioral: required by the research question; anchored on the most-cited firm-level news studies (the peer-reviewed MarketPsych studies found are index- or sector-level)
-  - [tetlock-2008-more-than-words], [heston-2017-news-vs-sentiment], [da-2011-in-search-of-attention]
+  - [tetlock-2008-more-than-words], [heston-2017-news-vs-sentiment], [da-2011-in-search-of-attention], [hillert-2014-media-makes-momentum]
 - literature only: no screening on the project's own returns ([bartram-2021-navigating-factor-zoo], [yan-2017-fundamental-data-mining])
 - rule: standard, predictive, ≥2 sources, one per theme, computable for every model
   - exception: sales-to-price backs up book-to-market when book equity ≤ 0
@@ -29,7 +29,7 @@ t-statistics from Lewellen (2015) Table 2 (stocks above the NYSE median, 15-vari
 |7|Short-term reversal (1-month return)|technical|Gu et al. (2020); Medhat & Schmeling (2022)|alone −0.03%/month in the largest size decile; high-turnover winners +0.53%/month in megacaps, t = 2.53 (Medhat & Schmeling)|
 |8|Share turnover (1 month)|technical|Gu et al. (2020); Medhat & Schmeling (2022)|alone t = −0.26 (12-month version); conditions reversal|
 |9|News sentiment|behavioral|Tetlock et al. (2008); Heston & Sinha (2017)|S&P 500 firms: next-day return −3.2 bps per SD of negative words (Tetlock et al.); weekly sentiment spread +2.15% over the next 13 weeks, not explained by momentum (Heston & Sinha)|
-|10|Media attention (abnormal buzz)|behavioral|Da et al. (2011); Heston & Sinha (2017)|+18.7 bps next week per SD of abnormal attention, largely reversed within a year, present only in the smaller half of the Russell 3000 (Da et al.); news vs. no news insignificant in the largest size decile, t = 0.18 (Heston & Sinha)|
+|10|Media attention (abnormal buzz)|behavioral|Da et al. (2011); Hillert et al. (2014)|+18.7 bps next week per SD of abnormal attention, largely reversed within a year, present only in the smaller half of the Russell 3000 (Da et al.); momentum 0.68%/month stronger in high- than low-excess-coverage stocks, t = 3.70, sample above the first NYSE size decile, no coverage effect alone (Hillert et al.)|
 |11|Asset growth|fundamental|Fama & French (2015); Gu et al. (2020)|t = −0.82; big-stock premium t = 1.03–2.00 (Fama & French)|
 |12|Sales-to-price|fundamental|Gu et al. (2020); Lewellen (2015)|t = 1.16|
 
@@ -93,13 +93,13 @@ t-statistics from Lewellen (2015) Table 2 (stocks above the NYSE median, 15-vari
   - data: MarketPsych daily `sentiment` $s_d$ (net positive references / buzz, in $[-1, 1]$) and `buzz` $b_d$, news + social
   - sources: [tetlock-2008-more-than-words] (negative news words also predict low earnings), [heston-2017-news-vs-sentiment] (negative news drifts for a quarter, positive within a week)
 - 10 Media attention (abnormal buzz) — attention
-  - $\log(1 + B_d) - \log\big(1 + \operatorname{median}(B_{d-7}, B_{d-14}, \dots, B_{d-56})\big)$, $B_d = \sum_{k=0}^{6} b_{d-k}$ = buzz summed over the 7 days ending $d$
-  - abnormal search-volume construction of [da-2011-in-search-of-attention]: this week against the median of the prior 8 weeks, which removes trends and is comparable across stocks
+  - $\log(1 + B_d) - \log\big(1 + \operatorname{median}(B_{d-28}, B_{d-56}, \dots, B_{d-224})\big)$, $B_d = \sum_{k=0}^{27} b_{d-k}$ = buzz summed over the 28 days ending $d$
+  - abnormal search-volume construction of [da-2011-in-search-of-attention] (eq. 1: this week against the median of the prior 8 weeks, which removes trends and is comparable across stocks), unit scaled from 7 to 28 days: the sentiment window and the rebalance month; the paper aggregates to months itself (Table V), weekly being only Google Trends' frequency
   - abnormal, not level: every top-50 firm is covered, buzz tracks size, and median buzz rose 2.9× from 1998 to 2022
   - data: MarketPsych daily `buzz` $b_d$ (count of news + social references)
-  - sources: [da-2011-in-search-of-attention], [heston-2017-news-vs-sentiment]
-  - effects are concentrated in smaller stocks; expect little in the top 50
-  - weekly horizon: pressure in weeks 1–2, gone by week 3; monthly models are not expected to benefit; no source tests a monthly version, so the window stays weekly
+  - sources: [da-2011-in-search-of-attention] (construction), [hillert-2014-media-makes-momentum] (monthly coverage conditions momentum)
+  - role: a conditioning input, not a standalone signal; Hillert et al. find no coverage effect without prior returns (Table 4), Da et al.'s price pressure sits in the smaller half of the Russell 3000, and news vs. no news is insignificant in the largest size decile (t = 0.18, [heston-2017-news-vs-sentiment] Table 2); expect little on its own in the top 50
+  - window: project choice; Da et al. test weekly units only, Hillert et al. average monthly cross-sectional excess coverage ($\ln(1 + \text{articles})$ residualized on size, S&P 500, NASDAQ and analysts) over 6-month formation periods; neither tests a 28-day time-series unit
 - 11 Asset growth — investment
   - $A_q / A_{q-4} - 1$, $A$ = total assets `TR.F.TotAssets`
   - sources: [fama-2015-five-factor], [gu-2020-empirical-asset-pricing-ml]
