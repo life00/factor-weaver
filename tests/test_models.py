@@ -13,7 +13,7 @@ from factor_weaver.engine import backtest
 from factor_weaver.engine import market as mkt
 from factor_weaver.eval import folds
 from factor_weaver.eval.folds import Fold
-from factor_weaver.models.benchmarks import equal_weight, gbrt, mean_variance, optimize
+from factor_weaver.models.benchmarks import blb, equal_weight, gbrt, mean_variance, optimize
 
 CFG = {
     "window": {"start": "2013-01-01", "end": "2026-01-01"},
@@ -132,3 +132,68 @@ def test_gbrt_fits_on_training_tunes_on_validation_and_feeds_the_tangency(toy_ma
     assert gbrt.features(spec, market) == [0]  # momentum only: the market group is left out
     w = gbrt.make(spec, market, fold, tmp_path)(market, np.zeros(n))
     backtest.rebalance(np.zeros(n), w, market.member[-1], 0.1, 0.0)  # a valid target
+
+
+BLB = {"inputs": ["technical"], "tau": 1.0, "idio_half_life": 175, "weight_cap": 0.1}
+BLB_INPUTS = ("momentum", "volatility", "size")
+
+
+def _apt_market(toy_market, seed, idio, t=700, n=60):
+    """Excess returns from an intercept plus three characteristics; every stock a member."""
+    rng = np.random.default_rng(seed)
+    x = np.clip(rng.uniform(-1, 1, (n, 3)) + rng.normal(0, 0.05, (t, n, 3)), -1, 1)
+    f = rng.normal([4e-4, 2e-4, -1e-4, 1e-4], 3e-3, (t, 4))
+    loads = np.concatenate([np.ones((t, n, 1)), x], 2)
+    ret = np.vstack([np.zeros(n), np.einsum("tnk,tk->tn", loads[:-1], f[1:])])
+    market = toy_market(ret + rng.normal(0, 1, (t, n)) * idio, start="2019-01-01")
+    return dataclasses.replace(market, x=x.astype(np.float32), inputs=BLB_INPUTS)
+
+
+@pytest.mark.filterwarnings("ignore")
+def test_blb_moments_match_the_closed_form(toy_market):
+    market = _apt_market(toy_market, 0, np.random.default_rng(9).uniform(0.005, 0.02, 60))
+    q = np.array([3e-4, 1e-4, -2e-4, 0.0])
+    model = blb.posterior(BLB, market, views=q)
+    fm, prior = model.factor_model_, model.factor_prior_estimator_.prior_estimator_
+    factors = ["market", *BLB_INPUTS]
+    xi, cov_f = prior.return_distribution_.mu, prior.return_distribution_.covariance
+    mkt = fm.factor_returns_df[factors].dropna()["market"]
+    assert xi == pytest.approx(mkt.mean() / mkt.var() * cov_f[:, 0])  # 1/N prior: delta F e_mkt
+    inv = np.linalg.inv
+    v, omega = BLB["tau"] * cov_f, np.diag(np.diag(BLB["tau"] * cov_f))
+    v_post = inv(inv(v) + inv(omega))
+    xi_post = v_post @ (inv(v) @ xi + inv(omega) @ q)
+    x = np.stack([fm.exposures_df[k].iloc[-1].to_numpy() for k in factors], 1)
+    d = np.asarray(fm.idio_variances)[-1]
+    rd = model.return_distribution_  # posterior predictive, 2017 eqs. 22-23 with the minus sign
+    assert rd.mu == pytest.approx(x @ xi_post, rel=1e-8, abs=1e-14)
+    cov = x @ (cov_f + v_post) @ x.T + np.diag(d)
+    assert rd.covariance == pytest.approx(cov, rel=1e-8, abs=1e-16)
+
+
+@pytest.mark.filterwarnings("ignore")
+def test_blb_views_equal_to_the_prior_hold_about_equal_weights(toy_market):
+    market = _apt_market(toy_market, 1, 0.01)  # equal residual risk: 1/N is a priori optimal
+    model = blb.posterior(BLB, market, views=np.zeros(4))
+    xi = model.factor_prior_estimator_.prior_estimator_.return_distribution_.mu
+    rd = blb.posterior(BLB, market, views=xi).return_distribution_
+    w = optimize.tangency(rd.mu * mkt.YEAR, rd.covariance * mkt.YEAR, 0.0, BLB["weight_cap"])
+    assert np.abs(w - 1 / 60).max() < 0.25 / 60
+
+
+def test_blb_views_are_monthly_forecasts_in_daily_units():
+    rng = np.random.default_rng(3)
+    dates = pd.bdate_range("2015-01-01", "2021-03-10")  # March 2021 is incomplete
+    c = np.array([4e-4, -2e-4])
+    f = pd.DataFrame(c + rng.normal(0, 2e-4, (len(dates), 2)), dates, ["market", "momentum"])
+    f.loc["2021-03"] = 1.0  # the incomplete month must not enter the forecast
+    assert blb._views(f) == pytest.approx(c, abs=3e-5)
+
+
+@pytest.mark.filterwarnings("ignore")
+def test_blb_provider_returns_a_valid_target_and_parallel_equals_serial(toy_market, monkeypatch):
+    market = _apt_market(toy_market, 2, 0.01, t=400)
+    w = blb.make(BLB, market, FOLD, Path())(market, np.zeros(60))
+    backtest.rebalance(np.zeros(60), w, market.member[-1], 0.1, 0.0)  # long-only, sum 1, cap
+    monkeypatch.setattr(blb, "JOBS", 1)  # skfolio regressions and ARIMA searches in-process
+    assert np.array_equal(blb.make(BLB, market, FOLD, Path())(market, np.zeros(60)), w)

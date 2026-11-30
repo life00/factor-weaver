@@ -15,12 +15,10 @@ models:
     inputs: [price, technical, fundamental, behavioral] # INPUTS groups; no market group (gbrt.features)
     lookback_days: 1260 # covariance window, as mean_variance
     min_history: 252
-  blb: # Black-Litterman-Bayes: Kolm & Ritter (2021), derivation Kolm & Ritter (2017) (placeholder)
-    factors: [momentum, value, quality, sentiment, attention]
-    prior: data-driven # xi = expanding mean of OLS factor returns; V = factor covariance
-    view_uncertainty: diag_v # Omega = diag(v_ii), paper eq. 24
-    risk_aversion: null # delta, paper eq. 29
-    winsorize: null # D floor at implementation
+  blb: # Black-Litterman-Bayes: Kolm & Ritter (2021), derivation Kolm & Ritter (2017), via skfolio
+    inputs: [price, technical, fundamental, behavioral] # INPUTS groups, one factor per column, as gbrt
+    tau: 1.0 # V = tau * F, Omega = tau * diag(F) (2017 example: V = F, omega_i^2 = v_ii)
+    idio_half_life: 175 # residual variance half-life: average data age of a 2-year window
   rl: # the thesis model (placeholder)
     rebalance: D # native daily cadence
     seed: 0

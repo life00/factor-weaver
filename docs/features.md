@@ -119,13 +119,7 @@ t-statistics from Lewellen (2015) Table 2 (stocks above the NYSE median, 15-vari
   - scale-free across features; bounded input for the RL network
   - cost: drops magnitudes and market-wide level shifts; acceptable for cross-sectional allocation
 - missing → 0 after ranking, i.e. the cross-sectional median [gu-2020-empirical-asset-pricing-ml]
-- `blb` composites: mean of the ranked features per theme, z-scored per date
-  - momentum: momentum
-  - value: book-to-market, sales-to-price
-  - quality: operating profitability, negated asset growth, negated net share issuance
-  - sentiment: news sentiment
-  - attention: media attention
-  - volatility, size, reversal, turnover: unused
+- `blb`: every stock-level input is its own factor loading, re-ranked per date over the members and mapped through Φ⁻¹ (skfolio `CSGaussianRankScaler`), the Gaussian loadings of [kolm-2021-factor-investing-black-litterman-bayes]
 - model inputs beside the raw columns (`*_n`, all in $[-1, 1]$; raw `ret`, `fund_date`, `rf`, `mkt_ret`, `vix` kept for the engine)
   - `ret_n`: ranked per date like the features, missing → 0
   - `fund_date_n`: ranked per date; missing (no report in force, staler than any report) → 1, the stale end; ranking keeps which stocks have not reported yet this season, not the absolute age

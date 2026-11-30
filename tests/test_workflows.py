@@ -37,6 +37,10 @@ def _cfg(tmp_path: Path, **entries: Any) -> dict[str, Any]:
     }
 
 
+def _todo(*args: Any) -> models.Provider:
+    raise NotImplementedError("todo")  # a placeholder model without a fit
+
+
 def _args(*names: str, **flags: Any) -> argparse.Namespace:
     return argparse.Namespace(**{"models": list(names), "start": None, "end": None, **flags})
 
@@ -90,19 +94,20 @@ def test_train_fits_each_fold_once_resumes_and_never_reuses_a_stale_fit(
 
 
 def test_placeholders_error_when_named_and_are_skipped_otherwise(
-    tmp_path: Path, panel: Path, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, panel: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
-    cfg = _cfg(tmp_path, blb={}, rl={})
+    monkeypatch.setitem(models.REGISTRY, "todo", models.Model(_todo))
+    cfg = _cfg(tmp_path, todo={}, rl={})
     with pytest.raises(SystemExit, match="rl: training is not implemented yet"):
         train.run(cfg, _args("rl", refresh=False))
     with pytest.raises(SystemExit, match="rl: not trained"):
         evaluate.run(cfg, _args("rl"))
-    with pytest.raises(SystemExit, match="blb: not implemented yet"):  # blb has nothing to fit
-        evaluate.run(cfg, _args("blb"))
+    with pytest.raises(SystemExit, match="todo: not implemented yet"):  # nothing to fit
+        evaluate.run(cfg, _args("todo"))
     with caplog.at_level(logging.INFO):
         train.run(cfg, _args(refresh=False))
     assert "skipping rl" in caplog.text
-    assert "blb: nothing to train" in caplog.text
+    assert "todo: nothing to train" in caplog.text
     assert not list((tmp_path / "models").iterdir())  # a placeholder leaves nothing behind
 
 
@@ -137,10 +142,11 @@ def test_eval_tracks_each_model_and_report_shows_its_latest_run(
     # ponytail: MLflow's file store, which needs this opt-in since 3.x; a fresh sqlite store
     # (what eval.yaml uses) runs its migrations and costs 7 s. Switch if the file store goes.
     monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
-    cfg = _cfg(tmp_path, gbrt={}, blb={})
+    monkeypatch.setitem(models.REGISTRY, "todo", models.Model(_todo))
+    cfg = _cfg(tmp_path, gbrt={}, todo={})
     with caplog.at_level(logging.WARNING):
         evaluate.run(cfg, _args())
-    assert "skipping gbrt" in caplog.text and "skipping blb" in caplog.text
+    assert "skipping gbrt" in caplog.text and "skipping todo" in caplog.text
     evaluate.run(cfg, _args())  # a second run reuses the experiment
     out = tmp_path / "report.csv"
     report.run(cfg, argparse.Namespace(experiment=None, out=str(out)))

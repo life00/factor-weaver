@@ -43,7 +43,7 @@ flowchart LR
   classDef todo fill:#fff,stroke:#9a958c,stroke-dasharray:4 3,color:#9a958c
   classDef store fill:#f1eee8,stroke:#9a958c,color:#2e3440
   class fetch,build,market,backtest,ew,mv,gbrt,folds,metrics done
-  class blb,rl todo
+  class rl todo
   class sources,panel,mlflow store
   style data fill:#fafafa,stroke:#9a958c
   style models fill:#fafafa,stroke:#9a958c

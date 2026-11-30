@@ -2,15 +2,15 @@
 
 ## Status
 
-- Implemented: data pipeline (LSEG universe/prices/fundamentals, Yahoo index/yield series, MarketPsych) through `align`/`clean` (stock-day panel with a `member` flag); shared engine; walk-forward folds and metrics; benchmarks `equal_weight`, `mean_variance`, `gbrt` and the S&P500 reference (`index_buy_hold`); `train`/`eval`/`report` workflows with MLflow.
-- Placeholders with their final interfaces: `blb` (Black–Litterman–Bayes), `rl` (`env`, `model`, `ppo`, `policy`).
-- Open (`todo.md`): GBRT turnover and feature use, BLB, RL, ablation/cost/rebalance variants, significance test.
+- Implemented: data pipeline (LSEG universe/prices/fundamentals, Yahoo index/yield series, MarketPsych) through `align`/`clean` (stock-day panel with a `member` flag); shared engine; walk-forward folds and metrics; benchmarks `equal_weight`, `mean_variance`, `gbrt`, `blb` (Black–Litterman–Bayes via skfolio) and the S&P500 reference (`index_buy_hold`); `train`/`eval`/`report` workflows with MLflow.
+- Placeholders with their final interfaces: `rl` (`env`, `model`, `ppo`, `policy`).
+- Open (`todo.md`): GBRT turnover and feature use, BLB turnover, RL, ablation/cost/rebalance variants, significance test.
 
 ## Project
 
 Master's thesis: RL framework for portfolio management integrating price, technical, fundamental, and behavioral (attention & sentiment) features. Dynamic top-50 S&P500 universe, actor-critic via PPO, no short-selling, Sharpe maximization under transaction costs.
 
-Stack in use: Python, pandas + parquet, scikit-learn + PyPortfolioOpt (benchmarks), YAML configs, MLflow tracking, rich, pytest, ruff + pyright, uv. Planned for RL (tentative, not yet a dependency): PyTorch, Gymnasium (not FinRL), hand-rolled PPO (CleanRL reference), cross-stock transformer encoder, Dirichlet policy head. See `docs/methodology.md` for rationale.
+Stack in use: Python, pandas + parquet, scikit-learn + PyPortfolioOpt + skfolio + pmdarima (benchmarks), YAML configs, MLflow tracking, rich, pytest, ruff + pyright, uv. Planned for RL (tentative, not yet a dependency): PyTorch, Gymnasium (not FinRL), hand-rolled PPO (CleanRL reference), cross-stock transformer encoder, Dirichlet policy head. See `docs/methodology.md` for rationale.
 
 ## Repository structure
 
@@ -29,7 +29,7 @@ src/factor_weaver/
 │   ├── market.py     #   processed panel -> Market arrays, upto(t), rebalance days
 │   └── backtest.py   #   accounting: mark, rebalance, net, run, buy_and_hold
 ├── models/           # MODULE 3: weight-producing models; __init__.py = Model(make, fit) contract, REGISTRY, fitted-state helpers
-│   ├── benchmarks/   #   equal_weight, mean_variance, optimize (shared window, covariance + tangency), gbrt, blb (placeholder)
+│   ├── benchmarks/   #   equal_weight, mean_variance, optimize (shared window, covariance + tangency), gbrt, blb
 │   └── rl/           #   env, model, ppo, policy (placeholders)
 └── eval/             # MODULE 4: folds (walk-forward), metrics (CAGR … Calmar, turnover)
 
@@ -73,7 +73,7 @@ tests/                # pytest checks on synthetic data
 - Technical: computed in `build/technical.py` from `prices.parquet`, market cap, and quarterly shares to `data/interim/technical.parquet`.
 - Behavioral: MarketPsych file API raw slices in `data/raw/marketpsych/`; `build/behavioral.py` clips to `[marketpsych.start, end)`, dedupes slices, computes daily `sentiment` and `attention` (`docs/features.md`, NaN when undefined) per PermID, and maps them to its universe RIC(s) in `data/interim/behavioral.parquet`.
 - Panel: `build/panel.py` `align` writes the stock-day grid (every stock that is ever a member × every `^SP500TR` trading day it has a price, plus member days without a price; `member` flags the top-50 days of its quarter; `close`, `ret`, market columns `rf`/`mkt_ret`/`vix`, raw features and `fund_date`, NaN kept) to `data/interim/panel.parquet`; `clean` ranks features per date to [-1, 1] over tradable member rows, NaN → 0, `fund_date` raw (days, NaN kept), delisting tails (`close` NaN) masked, non-member rows (return history only) left NaN in the ranked columns, prices/returns/market columns untouched, plus `*_n` model inputs in [-1, 1] (`ret_n`/`fund_date_n` ranked, `fund_date_n` missing → 1; `mkt_ret_n`/`rf_n`/`vix_n` winsorized at 1%/99% and min-max scaled, percentiles fitted before `clean.fit_end`), to `data/processed/panel.parquet`. `build prices` applies the `^SP500TR` calendar and adds `ret`; Yahoo series are fetched from `yahoo.start`.
-- Engine/evaluation (per `docs/models.md`): `engine/market.py` is the only reader of `data/processed/panel.parquet` outside the data pipeline; scikit-learn (Ledoit–Wolf, GBRT), PyPortfolioOpt (tangency optimizer), mlflow (tracking; sqlite store `experiments/mlflow.db`, artifacts `experiments/mlruns`) — declared in `pyproject.toml`, imported inside functions (slow imports). The engine holds stocks only and cash earns nothing; shared settings in `eval.yaml` (`ENGINE`): 10 bps per side, `weight_cap` 0.10, `no_trade_band` 0.01 per name, monthly rebalance (`rl` overrides to daily); test window 2013–2025, expanding training from 1998, 3 validation years, one fold per year; `rf` (from the `^IRX` yield, not a price) serves Sharpe, Sortino and the tangency rate, `mkt_ret` the S&P500 reference.
+- Engine/evaluation (per `docs/models.md`): `engine/market.py` is the only reader of `data/processed/panel.parquet` outside the data pipeline; scikit-learn (Ledoit–Wolf, GBRT), PyPortfolioOpt (tangency optimizer), skfolio (BLB factor model and posterior; pinned, plus a uv constraint keeping `cvxpy` and `cvxpy-base` on one release), pmdarima (BLB ARIMA views; searched in parallel with joblib), mlflow (tracking; sqlite store `experiments/mlflow.db`, artifacts `experiments/mlruns`) — declared in `pyproject.toml`, imported inside functions (slow imports). The engine holds stocks only and cash earns nothing; shared settings in `eval.yaml` (`ENGINE`): 10 bps per side, `weight_cap` 0.10, `no_trade_band` 0.01 per name, monthly rebalance (`rl` overrides to daily); test window 2013–2025, expanding training from 1998, 3 validation years, one fold per year; `rf` (from the `^IRX` yield, not a price) serves Sharpe, Sortino and the tangency rate, `mkt_ret` the S&P500 reference.
 - Dev: `uv sync` installs the project plus the `dev` dependency group into `.venv`; run checks with `uv run pytest tests/`, `ruff check .`, `pyright src`.
 
 ## Conventions

@@ -1,7 +1,7 @@
 # Models
 
 - all weight-producing models live in `src/factor_weaver/models/`: the benchmarks in `benchmarks/`, the thesis model in `rl/`
-- implemented: `equal_weight`, `mean_variance`, `gbrt`, the S&P 500 reference; placeholders with final interfaces: `blb`, `rl`
+- implemented: `equal_weight`, `mean_variance`, `gbrt`, `blb`, the S&P 500 reference; placeholder with its final interface: `rl`
 - interface (`models/__init__.py`)
   - `make(spec, market, fold, path) → provider`: the weight provider of one walk-forward fold, used by `eval`
   - `fit(spec, market, fold, path)`, optional: learn from the fold's training and validation years and save under `path`, run by `train`
@@ -19,7 +19,7 @@ flowchart LR
     opt["optimize<br/>covariance · tangency"]
     mv["mean_variance"] --> opt
     gbrt["gbrt<br/>trained GBRT"] --> opt
-    blb["blb (placeholder)"] --> opt
+    blb["blb<br/>skfolio BLB posterior"] --> opt
     rl["rl/policy (placeholder)<br/>trained PPO"]
   end
   panel[("panel")] --> market["engine/market.py<br/>Market · upto(t)"]
@@ -115,22 +115,35 @@ flowchart LR
 - config: `lookback_days`, `min_history`
 - deviations: top-50 quarterly universe; Ledoit-Wolf covariance; monthly rebalance; net-of-cost engine
 
-## blb — Black-Litterman-Bayes (placeholder)
+## blb — Black-Litterman-Bayes
 
-- econometric benchmark: factor views integrated into an APT model; Bayesian shrinkage instead of raw estimation error
-- replicates Kolm & Ritter (2021) BLB; derivation: Kolm & Ritter (2017); canonical background: He & Litterman (2002)
-- inputs: panel factor composites (loadings + views), returns (covariance)
-- method (paper eqs. 25–27, 29; numpy)
-  - APT: r = Xf + ε, ε ~ N(0, D); loadings X = standardized composites — momentum ← technicals; value + quality ← fundamentals; sentiment + attention ← behavioral; D = winsorized rolling residual variances
-  - factor returns: cross-sectional OLS f̂ = (X'X)⁻¹X'r (paper's data-driven route)
-  - prior: π_f ~ N(ξ, V); ξ = expanding mean of f̂, V = factor covariance
-  - views: q = one-period-ahead AR(1) forecast of each factor premium on an expanding window; Ω = diag(v_ii) (eq. 24; paper uses AICc ARIMA)
-  - posterior: eqs. 25–27 → E[r], Cov[r]
-  - weights: posterior → shared `optimize.tangency`, long-only + cap (eq. 29)
-- no τ: shrinkage controlled by prior covariance V and view uncertainty Ω
-- nothing to fit per fold: every estimate uses the data up to the rebalance day
-- config: `factors`, `prior`, `view_uncertainty`, `risk_aversion`, `winsorize`
-- deviations: top-50 quarterly universe vs paper's top-2000 daily; 5 composites vs market/size/value/momentum/vol + ~70 industries; monthly vs daily rebalance; net-of-cost engine vs pre-cost
+- econometric benchmark: factor views integrated into an APT model; Bayesian updating of the factor premia instead of raw estimates
+- replicates [kolm-2021-factor-investing-black-litterman-bayes]; derivation [kolm-2017-bayesian-black-litterman]; background [he-2002-intuition-black-litterman]
+- statistics by skfolio (`CharacteristicsFactorModel` with a `BlackLitterman` factor prior); `blb.py` picks the pieces, forms the views and feeds the shared tangency
+- method, at each rebalance day on the market up to it (nothing to fit per fold)
+  - APT: r = Xf + ε, ε ~ N(0, D), r = excess returns
+  - loadings X: a market intercept plus every stock-level input (`inputs`, the gbrt groups), one factor each, Gaussian-ranked per date over the members (rank → Φ⁻¹, centred; 2021: "Gaussian and centered")
+  - factor returns: daily cross-sectional OLS on the previous day's loadings (2017 eq. 27), member rows only; an entrant misses its first day
+  - D: exponentially weighted residual variances, `idio_half_life` 175 days, the average data age of the 2017 example's 2-year window
+  - F: sample covariance of the factor returns over the expanding history (from 1998)
+  - prior: π_f ~ N(ξ, V), V = τF; benchmark-optimal for 1/N (2017 Def. 3 and eq. 20, 2021 eq. 29, least squares)
+    - 1/N has exposure 1 to the market factor and 0 to the centred styles, so ξ = δ·F·e_market with δ = mean / variance of the market factor: each premium = its market beta × the historical market premium
+    - with views equal to the prior, the tangency is close to 1/N; the residual-risk part D·1/N lies outside the factor span, so it is not exact (least squares, as 2021 allows): a slight tilt toward low residual risk
+    - no positive market premium (δ ≤ 0): the run stops, no fallback
+  - views: one per factor, market included; a one-month-ahead ARIMA forecast chosen by AICc (pmdarima `auto_arima`) on monthly sums of the factor returns, divided by the mean trading days per month
+    - the 2017 procedure (ARIMA, AICc, one step ahead, data known at t) with one step = one holding month
+    - AICc often picks a zero-mean model when a monthly premium is not significant: that view is 0
+  - Ω = τ·diag(F); τ = 1 gives the 2017 example V = F, ω²ᵢ = vᵢᵢ
+  - posterior predictive moments: E[r] = Xξ̃, Cov[r] = D + X(F + Ṽ)X′, Ṽ = (V⁻¹ + Ω⁻¹)⁻¹, ξ̃ = Ṽ(V⁻¹ξ + Ω⁻¹q) (2017 eqs. 22–23 with the minus sign; the printed plus is an error, see the paper notes)
+  - weights: today's members with finite moments, annualized, into the shared `optimize.tangency` with rf = 0 (excess returns); a member without a residual variance yet gets 0
+- two skfolio fits per rebalance (factor returns for δ and the views, then the posterior; regressions in parallel, `n_jobs`) plus one ARIMA search per factor (in parallel processes, one BLAS thread each): about 10.5 min for 2013–2025 (30 min serial), same numbers
+- config: `inputs`, `tau`, `idio_half_life`
+- deviations
+  - top-50 quarterly universe, no industry factors vs 1,800–2,000 stocks with industries
+  - views from monthly ARIMA forecasts vs daily (2017) or fixed hindsight views (2021)
+  - D exponentially weighted, no floor, vs 2-year windows (2017) or implied-vol blends (2021)
+  - 1/N benchmark prior, approximate, vs a zero (2021) or hand-set (2017) prior mean
+  - long-only capped tangency vs unconstrained dollar holdings; monthly rebalance; net of costs vs pre-cost
 - rejected alternatives
   - de la Torre-Torres et al. (2022): stock-level US, but price-history-only views
   - Dewandaru et al. (2015): US stock-level BL, but Islamic-universe style rotation
