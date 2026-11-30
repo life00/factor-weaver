@@ -20,7 +20,7 @@
   - [x] technical + fundamental features: consider reducing frequency
     - kept daily: windows already monthly-scale (Lewellen, GKX, Medhat); sentiment window 7 → 28 days
   - [x] train/test split: research the literature on optimal split strategy
-  - [ ] attention: why barely any correlation? consider increasing period
+  - [x] attention: why barely any correlation? consider increasing period
 - workflow
   - [x] refactor cli workflow logic to be more consistent (fetch/build split, manifest + caching)
   - [x] standardize logging across the whole project
