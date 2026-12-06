@@ -1,5 +1,6 @@
-"""Shared portfolio construction of the optimizer benchmarks: one return window, one covariance
-estimator and one optimizer, so these models differ only in their expected returns."""
+"""Shared portfolio construction of the optimizer benchmarks (mean_variance, blb): one return
+window, one covariance estimator and one optimizer, so these models differ only in their
+expected returns."""
 
 import numpy as np
 

@@ -61,7 +61,7 @@ def walk_forward(
             when,
             w,
             fee=spec["fees_bps"] / 1e4,
-            cap=spec["weight_cap"],
+            cap=spec.get("weight_cap", 1.0),  # 1: uncapped
             band=spec["no_trade_band"],
         )
         parts.append((daily, weights))

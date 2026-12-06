@@ -113,7 +113,7 @@ def test_gbrt_targets_are_excess_returns_to_the_next_rebalance_inside_the_segmen
     assert horizon == (jan + feb) / 2
 
 
-def test_gbrt_fits_on_training_tunes_on_validation_and_feeds_the_tangency(toy_market, tmp_path):
+def test_gbrt_fits_on_training_tunes_on_validation_and_holds_the_top_decile(toy_market, tmp_path):
     rng = np.random.default_rng(2)
     t, n = 750, 30  # three years of business days from 2020
     signal = rng.uniform(-1, 1, n)
@@ -124,14 +124,16 @@ def test_gbrt_fits_on_training_tunes_on_validation_and_feeds_the_tangency(toy_ma
     spec = {
         "rebalance": "M", "depth": [1], "learning_rate": [0.1], "trees": 20,
         "inputs": ["technical"], "huber_quantile": 0.999,
-        "lookback_days": 250, "min_history": 100, "weight_cap": 0.1,
     }  # fmt: skip
     gbrt.fit(spec, market, fold, tmp_path)
     tuning = json.loads((tmp_path / "tuning.json").read_text())
     assert 1 <= tuning["chosen"]["trees"] <= 20 and tuning["rows"]["train"] > 0
     assert gbrt.features(spec, market) == [0]  # momentum only: the market group is left out
     w = gbrt.make(spec, market, fold, tmp_path)(market, np.zeros(n))
-    backtest.rebalance(np.zeros(n), w, market.member[-1], 0.1, 0.0)  # a valid target
+    held = np.flatnonzero(w)
+    assert len(held) >= 3 and w[held] == pytest.approx(1 / len(held))  # top decile of 30, 1/k
+    assert signal[held].min() > np.median(signal)  # the forecasts follow the signal
+    backtest.rebalance(np.zeros(n), w, market.member[-1], 1.0, 0.0)  # a valid uncapped target
 
 
 BLB = {"inputs": ["technical"], "tau": 1.0, "idio_half_life": 175, "weight_cap": 0.1}

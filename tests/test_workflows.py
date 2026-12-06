@@ -24,7 +24,6 @@ def _cfg(tmp_path: Path, **entries: Any) -> dict[str, Any]:
         "window": {"start": "2020-01-01", "end": "2022-01-01"},
         "walk_forward": {"train_start": "2015-01-01", "valid_years": 2, "refit": "Y"},
         "fees_bps": 10,
-        "weight_cap": 0.5,
         "no_trade_band": 0,
         "rebalance": "M",
         "models": {"equal_weight": {}, **entries},

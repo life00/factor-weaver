@@ -7,17 +7,17 @@ models:
   mean_variance:
     lookback_days: 1260 # rolling window (5y daily)
     min_history: 252 # returns a stock needs in the window to be eligible, else weight 0
-  gbrt: # GKX GBRT+H forecasts (Internet Appendix Alg. 4, Table A.5) into the shared tangency
+    weight_cap: 0.10 # per-name cap on the tangency weights; also enforced by the engine
+  gbrt: # GKX GBRT+H forecasts (Internet Appendix Alg. 4, Table A.5), top-decile equal-weighted sort
     depth: [1, 2] # tree depth L
     learning_rate: [0.01, 0.1] # step nu
     trees: 1000 # max number of trees B; B chosen on validation with staged predictions
     huber_quantile: 0.999 # Huber xi
     inputs: [price, technical, fundamental, behavioral] # INPUTS groups; no market group (gbrt.features)
-    lookback_days: 1260 # covariance window, as mean_variance
-    min_history: 252
   blb: # Black-Litterman-Bayes: Kolm & Ritter (2021), derivation Kolm & Ritter (2017), via skfolio
     inputs: [price, technical, fundamental, behavioral] # INPUTS groups, one factor per column, as gbrt
     tau: 1.0 # V = tau * F, Omega = tau * diag(F) (2017 example: V = F, omega_i^2 = v_ii)
+    weight_cap: 0.10 # per-name cap on the tangency weights; also enforced by the engine
     idio_half_life: 175 # residual variance half-life: average data age of a 2-year window
   rl: # the thesis model (placeholder)
     rebalance: D # native daily cadence

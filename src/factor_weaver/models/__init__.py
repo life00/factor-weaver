@@ -6,9 +6,10 @@ and saves the result under the fold directory (run by `train`). Both receive a m
 ends on the last validation day, so the test year is out of reach.
 
 A provider maps (market up to today, weights held) to target weights over Market.assets:
-long-only, summing to 1, on today's members only, at most <weight_cap> each. Cash is
-engine-only. Every model goes through engine/backtest.py, so costs, universe exits and
-delistings are identical for the benchmarks and the RL policy.
+long-only, summing to 1, on today's members only, at most <weight_cap> each when the
+model sets one (the optimizer benchmarks). Cash is engine-only. Every model goes through
+engine/backtest.py, so costs, universe exits and delistings are identical for the
+benchmarks and the RL policy.
 """
 
 import json
@@ -57,7 +58,7 @@ REGISTRY: dict[str, Model] = {
     "blb": Model(blb.make),
     "rl": Model(_rl_make, _rl_fit),
 }
-ENGINE = ("fees_bps", "weight_cap", "no_trade_band", "rebalance")  # shared settings in eval.yaml
+ENGINE = ("fees_bps", "no_trade_band", "rebalance")  # shared settings in eval.yaml
 
 
 def select(cfg: dict[str, Any], names: list[str], also: tuple[str, ...] = ()) -> list[str]:

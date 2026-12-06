@@ -1,12 +1,11 @@
 """GBRT (gradient-boosted regression trees) benchmark: the GBRT+H return forecasts of
-[gu-2020-empirical-asset-pricing-ml] as the expected returns of the shared tangency.
+[gu-2020-empirical-asset-pricing-ml], held as their prediction-sorted top decile.
 
 Uses the same inputs as the RL policy, so it tests whether RL adds value over supervised
-forecasting plus optimization on an identical information set. scikit-learn's
-GradientBoostingRegressor is GKX Algorithm 4 (Internet Appendix B.2: start from 0, depth-L
-trees on the loss gradient, step ν, no subsampling) with their Huber loss (ξ = 99.9% quantile,
-Table A.5); this module only builds the samples, picks (L, ν, B) on validation and feeds the
-optimizer.
+forecasting on an identical information set. scikit-learn's GradientBoostingRegressor is GKX
+Algorithm 4 (Internet Appendix B.2: start from 0, depth-L trees on the loss gradient, step ν,
+no subsampling) with their Huber loss (ξ = 99.9% quantile, Table A.5); this module only
+builds the samples, picks (L, ν, B) on validation and sorts the forecasts into the portfolio.
 """
 
 from __future__ import annotations
@@ -19,9 +18,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from factor_weaver.engine.market import INPUTS, YEAR, Market, schedule
+from factor_weaver.engine.market import INPUTS, Market, schedule
 from factor_weaver.eval.folds import Fold
-from factor_weaver.models.benchmarks.optimize import covariance, tangency, window
 
 if TYPE_CHECKING:
     from factor_weaver.models import Provider
@@ -109,19 +107,21 @@ def fit(spec: dict[str, Any], market: Market, fold: Fold, path: Path) -> None:
 
 
 def make(spec: dict[str, Any], market: Market, fold: Fold, path: Path) -> Provider:
-    """The fold's forecasts, annualized, as expected returns in the shared tangency, with the
-    covariance window of mean_variance (optimize.window)."""
+    """The fold's forecasts sorted into deciles at each rebalance, the top decile held equally
+    weighted (GKX Sec. 2.4 and Internet Appendix Table A.9, long leg only).
+
+    Every member is sorted, as GKX sort every stock with a forecast. Ties at the decile
+    breakpoint join the top decile: 5 names at 20% each for 49 or 50 members.
+    """
     model = pickle.loads((path / "model.pkl").read_bytes())
-    scale = YEAR / json.loads((path / "tuning.json").read_text())["horizon_days"]
-    lookback, min_history, cap = spec["lookback_days"], spec["min_history"], spec["weight_cap"]
     inputs = features(spec, market)
 
     def weights(market: Market, held: np.ndarray) -> np.ndarray:
-        cols, returns = window(market, lookback, min_history)
-        rf = market.rf[-1] * YEAR
-        mu = model.predict(market.x[-1, cols][:, inputs]) * scale + rf
+        members = np.flatnonzero(market.member[-1])
+        forecast = model.predict(market.x[-1, members][:, inputs])
+        top = members[forecast >= np.quantile(forecast, 0.9)]  # decile breakpoint
         w = np.zeros(len(market.assets))
-        w[cols] = tangency(mu, covariance(returns), rf, cap)
+        w[top] = 1 / len(top)
         return w
 
     return weights

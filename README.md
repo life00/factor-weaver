@@ -25,7 +25,7 @@ flowchart LR
     direction TB
     ew["<b>1/N</b><br/>equal weight"]
     mv["<b>mean-variance</b><br/>tangency portfolio"]
-    gbrt["<b>GBRT</b><br/>forecasts + tangency"]
+    gbrt["<b>GBRT</b><br/>forecasts · top decile"]
     blb["<b>BLB</b><br/>Black–Litterman–Bayes"]
     rl["<b>RL</b><br/>transformer · PPO"]
     ew ~~~ mv ~~~ gbrt ~~~ blb ~~~ rl

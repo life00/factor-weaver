@@ -72,7 +72,7 @@ flowchart TB
   - `fit` and `make` get `market.upto(last validation day)`
 - configs
   - `config/data.yaml` — source params and paths (LSEG, Yahoo, universe, step outputs)
-  - `config/eval.yaml` — engine (`fees_bps`, `weight_cap`, `no_trade_band`, `rebalance`), `window`, `walk_forward`, `models_out`, MLflow
+  - `config/eval.yaml` — engine (`fees_bps`, `no_trade_band`, `rebalance`), `window`, `walk_forward`, `models_out`, MLflow
   - `config/models.yaml` — `models:` one entry per run with its params
 - runtime flow
   - `factor-weaver data` → raw caches → interim/processed datasets

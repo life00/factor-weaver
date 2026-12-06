@@ -16,7 +16,7 @@ def make(spec: dict[str, Any], market: Market, fold: Fold, path: Path) -> Provid
     """Load the fold's `best.pt` and return its provider.
 
     The provider builds the observation the environment builds, takes the mean of the
-    policy's Dirichlet (no sampling), projects it under <weight_cap> and renormalizes in
-    float64, so the target passes the engine's validation like any benchmark's.
+    policy's Dirichlet (no sampling) and renormalizes it in float64, so the target passes the
+    engine's validation like any benchmark's.
     """
     raise NotImplementedError("rl")

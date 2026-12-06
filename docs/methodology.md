@@ -18,7 +18,8 @@
   - any exit (rank drop, delisting) $\to$ forced sale to cash at the
     last available price, with transaction cost; data only records presence/absence
 - portfolio constraints, the same for the RL model and all benchmarks
-  - no short-selling, fully invested at each rebalance, at most 10% per stock (`eval.yaml: weight_cap`)
+  - no short-selling, fully invested at each rebalance
+  - at most 10% per stock for the optimizer benchmarks `mean_variance` and `blb` (`models.yaml: weight_cap`)
 - timing
   - a decision at the close of day $t$ trades at that close and earns from $t+1$
   - rebalance days are the first trading day of the period (benchmarks monthly, RL daily), so the monthly rebalance coincides with the quarterly reconstitution
@@ -83,7 +84,7 @@
 - benchmarks (see `docs/models.md`)
   - all models evaluated through one shared engine (`engine/`): identical costs, dynamic universe, constraints and accounting
   - standard: mean-variance (max-Sharpe tangency), 1/N, S&P500 buy and hold (a reference series, not a tradable asset)
-  - factor-based: gbrt (gradient-boosted regression trees; Gu, Kelly & Xiu, 2020, forecasts into the shared tangency), blb (Black-Litterman-Bayes; Kolm & Ritter, 2021)
-  - common objective: the optimizer benchmarks maximize the Sharpe ratio (tangency), always
+  - factor-based: gbrt (gradient-boosted regression trees; Gu, Kelly & Xiu, 2020, equal-weighted top decile of the forecasts), blb (Black-Litterman-Bayes; Kolm & Ritter, 2021)
+  - common objective: the optimizer benchmarks (`mean_variance`, `blb`) maximize the Sharpe ratio (tangency), always
   - MLflow tracking shared with the RL runs
   - compare metrics with other papers
