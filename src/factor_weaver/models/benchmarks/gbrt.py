@@ -18,11 +18,11 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from factor_weaver.engine.market import Market, features, schedule
+from factor_weaver.engine.market import Market, features, forward, schedule
 from factor_weaver.eval.folds import Fold
 
 if TYPE_CHECKING:
-    from factor_weaver.models import Provider
+    from factor_weaver.models import Decision, Provider
 
 
 def samples(
@@ -31,18 +31,17 @@ def samples(
     """Member rows of each rebalance day in `days` whose target ends inside `days`.
 
     Target: the stock's return from the close of the rebalance day to the close of the next
-    one (when the engine trades again), in excess of the risk-free return over the same days.
-    Days without a return after a delisting count as cash at 0%, as in the engine. Returns
-    the inputs X [n, len(cols)], the targets y [n] and the mean target length in trading days.
+    one (when the engine trades again), in excess of the risk-free return over the same days
+    (market.forward). Returns the inputs X [n, len(cols)], the targets y [n] and the mean
+    target length in trading days.
     """
     starts = np.flatnonzero(schedule(market.dates, rebalance))
     pairs = [(t, end) for t, end in zip(starts, starts[1:]) if t in days and end in days]
     xs, ys = [], []
     for t, end in pairs:
         members = np.flatnonzero(market.member[t])
-        growth = np.nanprod(1 + market.ret[t + 1 : end + 1, members], axis=0)
         xs.append(market.x[t, members][:, cols])
-        ys.append(growth - np.prod(1 + market.rf[t + 1 : end + 1]))
+        ys.append(forward(market, int(t), int(end))[members])
     return np.concatenate(xs), np.concatenate(ys), float(np.mean([e - t for t, e in pairs]))
 
 
@@ -99,17 +98,29 @@ def make(spec: dict[str, Any], market: Market, fold: Fold, path: Path) -> Provid
     weighted (GKX Sec. 2.4 and Internet Appendix Table A.9, long leg only).
 
     Every member is sorted, as GKX sort every stock with a forecast. Ties at the decile
-    breakpoint join the top decile: 5 names at 20% each for 49 or 50 members.
+    breakpoint join the top decile: 5 names at 20% each for 49 or 50 members. The score is the
+    forecast of each member.
     """
+    from factor_weaver.models import Scored  # lazy: models imports this module
+
     model = pickle.loads((path / "model.pkl").read_bytes())
     inputs = features(spec["inputs"], market)
 
-    def weights(market: Market, held: np.ndarray) -> np.ndarray:
+    def decide(market: Market, held: np.ndarray) -> Decision:
         members = np.flatnonzero(market.member[-1])
-        forecast = model.predict(market.x[-1, members][:, inputs])
-        top = members[forecast >= np.quantile(forecast, 0.9)]  # decile breakpoint
-        w = np.zeros(len(market.assets))
-        w[top] = 1 / len(top)
-        return w
 
-    return weights
+        def score(x: np.ndarray) -> np.ndarray:
+            s = np.full(len(market.assets), np.nan)
+            s[members] = model.predict(x[members][:, inputs])
+            return s
+
+        def allocate(s: np.ndarray) -> np.ndarray:
+            forecast = s[members]
+            top = members[forecast >= np.quantile(forecast, 0.9)]  # decile breakpoint
+            w = np.zeros(len(market.assets))
+            w[top] = 1 / len(top)
+            return w
+
+        return score, allocate
+
+    return Scored(decide)

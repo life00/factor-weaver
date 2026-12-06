@@ -5,6 +5,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -122,7 +123,7 @@ def test_walk_forward_carries_the_portfolio_across_test_years(
     monkeypatch.setitem(models.REGISTRY, "fake", models.Model(make))
     cfg = _cfg(tmp_path, fake={})
     cfg["window"]["start"] = "2020-01-15"  # not a rebalance day: the record still starts invested
-    daily, weights = evaluate.walk_forward(cfg, mkt.load(cfg), "fake")
+    daily, weights, ic = evaluate.walk_forward(cfg, mkt.load(cfg), "fake")
     assert made == [(2020, True, "2020"), (2021, True, "2021")]  # one provider per test year
     assert daily.index[0] == pd.Timestamp("2020-01-15") and daily.index[-1].year == 2021
     assert daily.index.is_monotonic_increasing and daily.index.is_unique
@@ -130,8 +131,45 @@ def test_walk_forward_carries_the_portfolio_across_test_years(
     assert daily["invested"].iloc[1:].min() == pytest.approx(1)  # never sold at the year boundary
     assert 0 < daily["turnover"].loc["2021-01-01":].iloc[0] < 0.1  # January: a drift rebalance
     assert weights.index[0] == daily.index[0] and weights.shape[1] == 4
+    assert ic is None  # 1/N has no score
 
 
+def _foresight(full: Market) -> models.Model:
+    """A scored 1/N whose score is the realized return to the next monthly rebalance,
+    reversed when the ret_n input is zeroed (set it to 1 in the panel)."""
+    days = np.flatnonzero(mkt.schedule(full.dates, "M"))
+
+    def make(spec: dict[str, Any], market: Market, fold: Fold, path: Path) -> models.Provider:
+        plain = equal_weight.make(spec, market, fold, path)
+
+        def decide(market: Market, held: np.ndarray) -> models.Decision:
+            t = len(market.dates) - 1
+            later = days[days > t]
+            future = mkt.forward(full, t, int(later[0])) if len(later) else np.zeros(4)
+            return lambda x: future * np.sign(x[:, 0] - 0.5), lambda _: plain(market, held)
+
+        return models.Scored(decide)
+
+    return models.Model(make)
+
+
+def test_walk_forward_records_the_rank_ic_of_a_scored_model(
+    tmp_path: Path, panel: Path, monkeypatch: pytest.MonkeyPatch
+):
+    pd.read_parquet(panel).assign(ret_n=1.0).to_parquet(panel)
+    cfg = _cfg(tmp_path, fake={"inputs": ["ret", "behavioral"]})
+    full = mkt.load(cfg)
+    monkeypatch.setitem(models.REGISTRY, "fake", _foresight(full))
+    daily, weights, ic = evaluate.walk_forward(cfg, full, "fake")
+    assert ic is not None and list(ic.columns) == ["score", "ret_n", "sentiment", "attention"]
+    assert ic.index[0] == pd.Timestamp("2020-01-01") and len(ic) == 23  # the last month: no next
+    assert (ic["score"] == 1).all() and (ic["ret_n"] == -1).all()
+    plain = evaluate.walk_forward(cfg, full, "equal_weight")
+    pd.testing.assert_frame_equal(daily, plain[0])  # the recording changes no weight
+    pd.testing.assert_frame_equal(weights, plain[1])
+
+
+@pytest.mark.filterwarnings("ignore:divide by zero")  # foresight: IC 1 every day, rank_ic_t inf
 def test_eval_tracks_each_model_and_report_shows_its_latest_run(
     tmp_path: Path,
     panel: Path,
@@ -142,7 +180,9 @@ def test_eval_tracks_each_model_and_report_shows_its_latest_run(
     # (what eval.yaml uses) runs its migrations and costs 7 s. Switch if the file store goes.
     monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
     monkeypatch.setitem(models.REGISTRY, "todo", models.Model(_todo))
-    cfg = _cfg(tmp_path, gbrt={}, todo={})
+    pd.read_parquet(panel).assign(ret_n=1.0).to_parquet(panel)
+    cfg = _cfg(tmp_path, gbrt={}, todo={}, fake={"inputs": ["ret"]})
+    monkeypatch.setitem(models.REGISTRY, "fake", _foresight(mkt.load(cfg)))
     with caplog.at_level(logging.WARNING):
         evaluate.run(cfg, _args())
     assert "skipping gbrt" in caplog.text and "skipping todo" in caplog.text
@@ -150,10 +190,13 @@ def test_eval_tracks_each_model_and_report_shows_its_latest_run(
     out = tmp_path / "report.csv"
     report.run(cfg, argparse.Namespace(experiment=None, out=str(out)))
     table = pd.read_csv(out)
-    assert table["model"].tolist() == ["equal_weight", "index_buy_hold"]  # one row per model
-    assert table["window"].tolist() == ["2020-01-01..2022-01-01"] * 2
+    assert table["model"].tolist() == ["equal_weight", "fake", "index_buy_hold"]  # one row each
+    assert table["window"].tolist() == ["2020-01-01..2022-01-01"] * 3
     days = len(pd.bdate_range("2020-01-01", "2021-12-31"))
     assert table["sharpe"].notna().all()
-    assert table["avg_turnover"].iloc[1] == pytest.approx(252 / days)  # the one purchase
-    assert len(list((tmp_path / "artifacts").rglob("daily.parquet"))) == 4  # not in ./mlruns
-    assert len(list((tmp_path / "artifacts").rglob("weights.parquet"))) == 2  # models only
+    assert table["avg_turnover"].iloc[2] == pytest.approx(252 / days)  # the one purchase
+    assert table["rank_ic"].tolist()[1] == 1 and table["rank_ic"].isna().sum() == 2  # scored only
+    assert table["importance.ret_n"].tolist()[1] == 2  # IC 1 -> -1 without ret_n
+    assert len(list((tmp_path / "artifacts").rglob("daily.parquet"))) == 6  # not in ./mlruns
+    assert len(list((tmp_path / "artifacts").rglob("weights.parquet"))) == 4  # models only
+    assert len(list((tmp_path / "artifacts").rglob("ic.parquet"))) == 2  # scored models only

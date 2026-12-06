@@ -31,7 +31,7 @@ from factor_weaver.eval.folds import Fold
 from factor_weaver.models.benchmarks.optimize import tangency
 
 if TYPE_CHECKING:
-    from factor_weaver.models import Provider
+    from factor_weaver.models import Decision, Provider
 
 JOBS = -1  # parallel skfolio regressions and ARIMA searches; the numbers equal a serial run
 ARIMA = {  # pmdarima auto_arima: order chosen by AICc (2017 Sec. 3.3)
@@ -146,18 +146,40 @@ def posterior(spec: dict[str, Any], market: Market, views: np.ndarray | None = N
 def make(spec: dict[str, Any], market: Market, fold: Fold, path: Path) -> Provider:
     """Today's members' posterior moments into the shared tangency (rf = 0: excess returns).
 
-    A member without moments (no residual variance yet) gets no weight.
+    A member without moments (no residual variance yet) gets no weight. The score is the
+    posterior mean X ξ̃ of each member. An input made constant across today's members (eval
+    zeroing a feature) has no exposure after the Gaussian ranking and centring, so its term
+    X_k ξ̃_k leaves the score: the posterior held fixed, no refit.
     """
+    from factor_weaver.models import Scored  # lazy: models imports this module
 
-    def weights(market: Market, held: np.ndarray) -> np.ndarray:
-        rd = posterior(spec, market).return_distribution_
+    cols = features(spec["inputs"], market)
+
+    def decide(market: Market, held: np.ndarray) -> Decision:
+        model = posterior(spec, market)
+        rd, fm = model.return_distribution_, model.factor_model_
         members = np.flatnonzero(market.member[-1])
-        mu, cov = rd.mu[members], rd.covariance[np.ix_(members, members)]
-        ok = np.isfinite(mu) & np.isfinite(cov).all(1)
-        w = np.zeros(len(market.assets))
-        w[members[ok]] = tangency(
-            mu[ok] * YEAR, cov[np.ix_(ok, ok)] * YEAR, 0.0, spec["weight_cap"]
-        )
-        return w
+        terms = fm.loading_matrix[members] * fm.factor_mu  # [n, factors], market first
 
-    return weights
+        def flat(x: np.ndarray) -> np.ndarray:
+            return np.r_[False, np.ptp(x[members][:, cols], axis=0) == 0]
+
+        today = flat(market.x[-1])  # already constant: skfolio's exposure stands
+
+        def score(x: np.ndarray) -> np.ndarray:
+            s = np.full(len(market.assets), np.nan)
+            s[members] = rd.mu[members] - terms[:, flat(x) & ~today].sum(1)
+            return s
+
+        def allocate(s: np.ndarray) -> np.ndarray:
+            mu, cov = s[members], rd.covariance[np.ix_(members, members)]
+            ok = np.isfinite(mu) & np.isfinite(cov).all(1)
+            w = np.zeros(len(market.assets))
+            w[members[ok]] = tangency(
+                mu[ok] * YEAR, cov[np.ix_(ok, ok)] * YEAR, 0.0, spec["weight_cap"]
+            )
+            return w
+
+        return score, allocate
+
+    return Scored(decide)

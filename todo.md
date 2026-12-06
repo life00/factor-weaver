@@ -28,6 +28,7 @@
   - [x] properly redo documentation in markdown with mermaid charts
 - models + eval
   - [x] shared engine + 1/N + S&P500 reference + mean_variance + optimize + train/eval/report workflows + MLflow + tests
+  - [x] model diagnostics in `eval`: Rank IC of the score and per-input feature importance (Rank IC drop with the input zeroed, model fixed) for `Scored` providers
   - [x] gbrt (GKX GBRT)
     - [ ] GBRT are overfit on market-wide features and ignore stock-level features
     - [ ] GBRT excessive trading

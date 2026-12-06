@@ -19,7 +19,7 @@ from factor_weaver.engine import backtest
 from factor_weaver.engine import market as mkt
 from factor_weaver.engine.market import Market
 from factor_weaver.eval import folds
-from factor_weaver.eval.metrics import metrics
+from factor_weaver.eval.metrics import metrics, rank_ic, signal
 
 log = logging.getLogger(__name__)
 
@@ -43,17 +43,46 @@ def _folds(cfg: dict[str, Any], market: Market) -> list[folds.Fold]:
     return out
 
 
+def _recorded(
+    provider: models.Scored, cols: list[int], scores: dict[int, np.ndarray]
+) -> models.Provider:
+    """The same provider, recording at each decision day t the score and, for each input
+    column in `cols`, the score with that input set to 0 on today's members: scores[t] [K, N]."""
+
+    def weights(market: Market, held: np.ndarray) -> np.ndarray:
+        score, allocate = provider.decide(market, held)
+        x, zeroed = market.x[-1], []
+        for j in cols:
+            xj = x.copy()
+            xj[market.member[-1], j] = 0.0
+            zeroed.append(score(xj))
+        s = score(x)
+        scores[len(market.dates) - 1] = np.stack([s, *zeroed])
+        return allocate(s)
+
+    return weights
+
+
 def walk_forward(
     cfg: dict[str, Any], market: Market, name: str
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Stitched out-of-sample record of one model: (daily record, weights after each trade)."""
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame | None]:
+    """Stitched out-of-sample record of one model: (daily record, weights after each trade,
+    Rank IC per decision day or None).
+
+    The Rank IC rows are the decision days of a Scored model with a later one in the window;
+    the realized return runs to that next decision. Columns: `score`, then one per input with
+    that input set to 0 (metrics.signal).
+    """
     spec, model, test = models.spec(cfg, name), models.get(cfg, name), _folds(cfg, market)
     when = mkt.schedule(market.dates, spec["rebalance"])
     when[test[0].test.start] = True  # the first day of the record always trades
-    w, parts = np.zeros(len(market.assets)), []
+    cols = mkt.features(spec["inputs"], market) if "inputs" in spec else []
+    w, parts, scores = np.zeros(len(market.assets)), [], {}
     for fold in test:
         path = Path(cfg["models_out"]) / name / str(fold.year)
         provider = model.make(spec, market.upto(fold.valid.stop - 1), fold, path)
+        if isinstance(provider, models.Scored):
+            provider = _recorded(provider, cols, scores)
         daily, weights, w = backtest.run(
             market,
             provider,
@@ -65,7 +94,18 @@ def walk_forward(
             band=spec["no_trade_band"],
         )
         parts.append((daily, weights))
-    return pd.concat([d for d, _ in parts]), pd.concat([x for _, x in parts]).fillna(0.0)
+    days = np.flatnonzero(when[: test[-1].test.stop])
+    ic = {
+        market.dates[t]: rank_ic(s, mkt.forward(market, t, int(days[days > t][0])))
+        for t, s in scores.items()
+        if t < days[-1]
+    }
+    names = pd.Index(["score", *(market.inputs[j] for j in cols)])
+    return (
+        pd.concat([d for d, _ in parts]),
+        pd.concat([x for _, x in parts]).fillna(0.0),
+        pd.DataFrame.from_dict(ic, orient="index", columns=names) if scores else None,
+    )
 
 
 def reference(cfg: dict[str, Any], market: Market) -> pd.DataFrame:
@@ -90,9 +130,10 @@ def track(
     name: str,
     daily: pd.DataFrame,
     weights: pd.DataFrame | None,
+    ic: pd.DataFrame | None,
     result: dict[str, float],
 ) -> None:
-    """Log one eval run to MLflow: tags, params, metrics, daily record and weights."""
+    """Log one eval run to MLflow: tags, params, metrics, daily record, weights and Rank IC."""
     import mlflow
 
     m = cfg["mlflow"]
@@ -117,6 +158,8 @@ def track(
         daily.to_parquet(Path(tmp) / "daily.parquet")
         if weights is not None:
             weights.to_parquet(Path(tmp) / "weights.parquet")
+        if ic is not None:
+            ic.to_parquet(Path(tmp) / "ic.parquet")
         mlflow.log_artifacts(tmp)
 
 
@@ -132,19 +175,22 @@ def run(cfg: dict[str, Any], args: argparse.Namespace) -> None:
         market = market or mkt.load(cfg)
         try:
             if name == REFERENCE:
-                daily, weights = reference(cfg, market), None
+                daily, weights, ic = reference(cfg, market), None, None
             else:
-                daily, weights = walk_forward(cfg, market, name)
+                daily, weights, ic = walk_forward(cfg, market, name)
         except NotImplementedError:
             models.skip(name, named, "not implemented yet")
             continue
         result = metrics(daily, market.rf[market.dates.get_indexer(daily.index)])
-        track(cfg, name, daily, weights, result)
+        if ic is not None:
+            result |= signal(ic)
+        track(cfg, name, daily, weights, ic, result)
         log.info(
-            "%s: CAGR %.2f%%, Sharpe %.3f, max drawdown %.1f%%, turnover %.2f/yr",
+            "%s: CAGR %.2f%%, Sharpe %.3f, max drawdown %.1f%%, turnover %.2f/yr%s",
             name,
             result["cagr"] * 100,
             result["sharpe"],
             result["max_drawdown"] * 100,
             result["avg_turnover"],
+            f", Rank IC {result['rank_ic']:.3f}" if ic is not None else "",
         )

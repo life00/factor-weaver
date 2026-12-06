@@ -2,11 +2,13 @@
 
 import argparse
 import logging
-from typing import Any
+import math
+from typing import Any, cast
 
+import pandas as pd
 from rich.table import Table
 
-from factor_weaver.eval.metrics import METRICS
+from factor_weaver.eval.metrics import METRICS, SIGNAL
 from factor_weaver.output import out
 
 log = logging.getLogger(__name__)
@@ -20,7 +22,18 @@ def add_arguments(sub: Any) -> None:
 
 
 def _label(value: Any) -> str:
-    return f"{value:.3f}" if isinstance(value, float) else str(value)
+    if isinstance(value, float):
+        return "" if math.isnan(value) else f"{value:.3f}"
+    return str(value)
+
+
+def _print(title: str, block: pd.DataFrame) -> None:
+    table = Table(title=title)
+    for col in block.columns:
+        table.add_column(col.replace("_", " "), no_wrap=col == block.columns[0])
+    for _, row in block.iterrows():
+        table.add_row(*(_label(value) for value in row))
+    out.print(table)
 
 
 def run(cfg: dict[str, Any], args: argparse.Namespace) -> None:
@@ -40,15 +53,18 @@ def run(cfg: dict[str, Any], args: argparse.Namespace) -> None:
     # the latest run of each model per evaluation window; windows are not comparable
     keys = ["tags.window", "tags.model"]
     runs = runs.sort_values("start_time").drop_duplicates(keys, keep="last")
-    metric_cols = [f"metrics.{m}" for m in METRICS if f"metrics.{m}" in runs.columns]
-    table = runs.sort_values(["tags.window", "start_time"])[[*keys, *metric_cols]]
+    importance = [c for c in runs.columns if c.startswith("metrics.importance.")]
+    wanted = [*(f"metrics.{m}" for m in (*METRICS, *SIGNAL)), *importance]
+    metric_cols = [c for c in wanted if c in runs.columns]
+    cols = [*keys, *metric_cols]
+    table = cast(pd.DataFrame, runs.sort_values(["tags.window", "start_time"])[cols])
     table.columns = ["window", "model", *(c.removeprefix("metrics.") for c in metric_cols)]
     if args.out:
         table.to_csv(args.out, index=False)
     for window, block in table.groupby("window", sort=False):
-        rich_table = Table(title=f"test window {window}")
-        for col in block.columns[1:]:
-            rich_table.add_column(col.replace("_", " "), no_wrap=col == "model")
-        for _, row in block.iterrows():
-            rich_table.add_row(*(_label(value) for value in row.iloc[1:]))
-        out.print(rich_table)
+        imp = block.set_index("model").filter(like="importance.").dropna(how="all")
+        _print(f"test window {window}", block.drop(columns=["window", *imp.columns]))
+        if not imp.empty:  # inputs as rows, most important across models first; models as columns
+            imp = imp.T.rename(index=lambda c: c.removeprefix("importance.")).rename_axis("input")
+            imp = imp.loc[cast(pd.Series, imp.mean(axis=1)).sort_values(ascending=False).index]
+            _print(f"feature importance (ΔRank IC), {window}", imp.reset_index())

@@ -6,6 +6,10 @@
   - `make(spec, market, fold, path) → provider`: the weight provider of one walk-forward fold, used by `eval`
   - `fit(spec, market, fold, path)`, optional: learn from the fold's training and validation years and save under `path`, run by `train`
   - provider: `(market up to today, weights held) → target weights` over the universe RICs
+  - scored provider (`models.Scored`): a provider that allocates on a per-stock score of today's inputs
+    - `decide(market, held) → (scorer, allocate)`: what depends on the history is fitted once per decision day; the scorer maps today's inputs `[N, F]` to the score `[N]` (NaN where none), allocate maps the score to the target
+    - scores: gbrt its forecast, blb its posterior mean, mean_variance its window mean, rl (planned) its mean policy weight; 1/N has none
+    - `eval` reads the score for the Rank IC and the feature importance (Shared engine → diagnostics)
   - both `make` and `fit` get a market that ends on the last validation day; the provider gets the market up to the decision day
   - a target is long-only, sums to 1, holds today's members only, at most `weight_cap` per name when the model sets one (`mean_variance`, `blb`); cash is engine-only
   - `spec`: the shared engine settings (`eval.yaml`) overlaid with the model's entry in `models.yaml`
@@ -69,8 +73,19 @@ flowchart LR
 - metrics (`eval/metrics.py`)
   - CAGR, annualized volatility, Sharpe and Sortino (excess over `rf`), max drawdown, Calmar, average turnover per year
   - 252 trading days per year; standard deviations with `ddof=1`
+- diagnostics of a scored model (`eval/metrics.py`, computed in the same walk-forward pass)
+  - Rank IC: at each decision day, the Spearman correlation over today's members between the score and the realized excess return to the model's next decision day (`market.forward`; the holding period, monthly for the benchmarks); the last decision of the window has no next one and is left out
+  - `rank_ic`: mean over the decision days; `rank_ic_t`: mean / std · √days
+  - feature importance, per input column (not per group): `importance.<input>` = mean drop of the Rank IC when that input is set to 0 on today's members, the model held fixed
+    - the first GKX measure ("setting all values of predictor j to zero, while holding the remaining model estimates fixed", [gu-2020-empirical-asset-pricing-ml] Sec. 1.9) with the Rank IC for the R², so one scale-free number for a forecast, a posterior mean or a policy weight
+    - out of sample (test years): it measures what generalizes, unlike in-sample impurity importance, which favours overfit splits
+    - 0 is the cross-sectional median of a ranked input, the value `clean` gives a missing one: the information leaves without moving the input off its distribution; deterministic, no permutation repeats
+    - one extra score per input per decision day, no refit
+    - negative: the score ranks better without the input
+    - correlated inputs share credit (`ret_n`, `short_term_reversal`, `momentum`): zeroing one understates what the group carries
 - outputs
   - daily record (`ret` net of costs, `turnover`, `cost`, `invested`) and the weights after each trade → MLflow run (`experiments/mlruns`)
+  - scored models: `ic.parquet` (Rank IC per decision day: `score`, then one column per zeroed input) and the metrics `rank_ic`, `rank_ic_t`, `importance.<input>`; `report` adds the IC columns and a feature × model importance table
 
 ## Training and evaluation
 
@@ -116,6 +131,7 @@ flowchart LR
 - optimizer: shared `optimize.tangency` under its `weight_cap`
   - max-Sharpe always, no fallback objective: if no stock beats the risk-free rate or the cap cannot be met, PyPortfolioOpt raises and the run stops
   - all 156 monthly problems of 2013–2025 solve
+- score: the window mean return of each eligible member; no inputs, so a Rank IC and no feature importance
 - config: `lookback_days`, `min_history`, `weight_cap`
 - deviations: top-50 quarterly universe; Ledoit-Wolf covariance; monthly rebalance; net-of-cost engine
 
@@ -140,6 +156,9 @@ flowchart LR
   - Ω = τ·diag(F); τ = 1 gives the 2017 example V = F, ω²ᵢ = vᵢᵢ
   - posterior predictive moments: E[r] = Xξ̃, Cov[r] = D + X(F + Ṽ)X′, Ṽ = (V⁻¹ + Ω⁻¹)⁻¹, ξ̃ = Ṽ(V⁻¹ξ + Ω⁻¹q) (2017 eqs. 22–23 with the minus sign; the printed plus is an error, see the paper notes)
   - weights: today's members with finite moments, annualized, into the shared `optimize.tangency` with rf = 0 (excess returns); a member without a residual variance yet gets 0
+- score: the posterior mean Xξ̃ of each member (skfolio `return_distribution_.mu`)
+  - an input set to 0 for every member (feature importance) has no exposure after the Gaussian ranking and centring, so its term X_k ξ̃_k (skfolio `factor_model_.loading_matrix`, `factor_mu`) leaves the score; the posterior stays fixed, no refit (a refit per input would cost about 15 × 10.5 min)
+  - the factor returns use the previous day's loadings, so today's inputs enter only the forecast: dropping the term is exactly zeroing today's input
 - two skfolio fits per rebalance (factor returns for δ and the views, then the posterior; regressions in parallel, `n_jobs`) plus one ARIMA search per factor (in parallel processes, one BLAS thread each): about 10.5 min for 2013–2025 (30 min serial), same numbers
 - config: `inputs`, `tau`, `idio_half_life`, `weight_cap`
 - deviations
@@ -172,6 +191,7 @@ flowchart LR
 - portfolio (`make`), GKX Section 2.4
   - at each rebalance, today's members are sorted on their forecasts; the top decile (forecast at or above the 90th percentile: 5 of 49 or 50 names, ties at the breakpoint included) is held equally weighted
   - every member is sorted, as GKX sort every stock with a forecast: no return history needed
+  - score: the forecast of each member
   - equal weights (GKX Internet Appendix Table A.9, "perhaps more natural" since the loss weights every stock's error equally); no `weight_cap`
 - config: `depth`, `learning_rate`, `trees`, `huber_quantile`, `inputs`
 - deviations: composites vs GKX's 94 characteristics; no macro predictors (GKX: 8, interacted with every characteristic); top-50 large-cap vs all CRSP; 3 vs 12 validation years; sklearn vs GKX's Bühlmann & Hothorn (2007) implementation, and sklearn re-sets the Huber threshold each stage; long-only equal-weighted top decile vs GKX's value-weighted (Table 7; equal-weighted Table A.9) top-minus-bottom decile spread; costs net (GKX gross, GBRT spread turnover 143.5% per month, Table 8)
@@ -184,4 +204,5 @@ flowchart LR
 - `models/rl/env.py`: a loop over the engine functions (`rebalance`, then `mark` and `net` of the next day), so training pays exactly what evaluation pays
 - `models/rl/ppo.py` (`fit`): one policy per fold, each warm-started from the previous fold's selected checkpoint; resumable mid-fold (`last.pt`); the checkpoint is selected on the validation years through `engine.backtest.run` (`best.pt`)
 - `models/rl/policy.py` (`make`): the trained policy as a provider — the mean of its Dirichlet → the engine treats it identically to the benchmarks
+  - a `Scored` provider: the score is the mean Dirichlet weight given the observation (held weights included), allocate is the identity; Rank IC (daily, to the next decision) and feature importance as for the benchmarks
 - config: `inputs`, `rebalance`, `seed` (several seeds are optional: one more `models.yaml` entry each)

@@ -18,7 +18,7 @@
     - `rl/` — `env`, `model`, `ppo`, `policy` (placeholders)
   - `eval/` — MODULE 4: evaluation protocol and measurement
     - `folds.py` — walk-forward folds
-    - `metrics.py` — CAGR … Sharpe
+    - `metrics.py` — CAGR … Sharpe; Rank IC and feature importance of a model's score
 - imports go one way: `data` → `engine` → `eval` → `models` → `workflows`
 
 ```mermaid
@@ -64,6 +64,7 @@ flowchart TB
 - model contract (`models/__init__.py`)
   - `Model(make, fit)`: `make` builds the provider of one fold, `fit` (optional) learns from the fold's training and validation years and saves under the fold directory
   - provider: `(market up to today, weights held) → target weights`
+  - `Scored(decide)`: a provider that allocates on a per-stock score of today's inputs; `decide(market, held) → (scorer, allocate)` fits what depends on the history once, so `eval` can re-score perturbed inputs with the model fixed (Rank IC, feature importance)
   - `spec(cfg, name)`: the engine settings of `eval.yaml`, overlaid with the base entry named by the entry's `model` key, overlaid with the model's own `models.yaml` entry
   - `models.yaml: models` lists the runs; an entry's `model` key names the implementation in `models.REGISTRY` (default: its own name), so a variant is one more entry that overrides only what changes
   - fitted state: `experiments/models/<name>/<year>/` with `state.json` (panel hash, spec, fold scheme; only the spec keys in `Model.fit_keys` must match) and `done`

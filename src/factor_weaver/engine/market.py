@@ -105,6 +105,14 @@ def fingerprint(cfg: dict[str, Any]) -> str:
     return hashlib.md5(Path(cfg["clean"]["out"]).read_bytes()).hexdigest()[:12]
 
 
+def forward(market: Market, t: int, end: int) -> np.ndarray:
+    """Each asset's return from the close of day t to the close of day `end`, in excess of the
+    risk-free return over the same days [N]. Days without a return, as after a delisting,
+    count as cash at 0%, as in the engine."""
+    growth = np.nanprod(1 + market.ret[t + 1 : end + 1], axis=0)
+    return growth - np.prod(1 + market.rf[t + 1 : end + 1])
+
+
 def schedule(dates: pd.DatetimeIndex, freq: str) -> np.ndarray:
     """Rebalance days, bool [T]: the first trading day of each D, W, M or Q period."""
     if freq == "D":

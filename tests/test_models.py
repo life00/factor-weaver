@@ -2,6 +2,7 @@
 
 import dataclasses
 import json
+import pickle
 from pathlib import Path
 
 import numpy as np
@@ -73,9 +74,13 @@ def test_mean_variance_gives_short_histories_no_weight(toy_market):
     ret[:110, 4] = np.nan  # listed 10 days ago: below min_history
     market = toy_market(ret, np.ones((120, 5), bool))
     spec = {"lookback_days": 100, "min_history": 60, "weight_cap": 0.5}
-    w = mean_variance.make(spec, market, FOLD, Path())(market, np.zeros(5))
+    provider = mean_variance.make(spec, market, FOLD, Path())
+    w = provider(market, np.zeros(5))
     assert w[4] == 0 and w[:4].max() > 0
     backtest.rebalance(np.zeros(5), w, market.member[-1], 0.5, 0.0)  # a valid target
+    score, _ = provider.decide(market, np.zeros(5))  # the window mean, on complete days
+    assert score(market.x[-1])[:4] == pytest.approx(ret[40:, :4].mean(0))
+    assert np.isnan(score(market.x[-1])[4])
 
 
 def test_spec_overlays_the_model_entry_and_every_entry_is_registered():
@@ -153,11 +158,15 @@ def test_gbrt_fits_on_training_tunes_on_validation_and_holds_the_top_decile(toy_
     tuning = json.loads((tmp_path / "tuning.json").read_text())
     assert 1 <= tuning["chosen"]["trees"] <= 20 and tuning["rows"]["train"] > 0
     assert mkt.features(spec["inputs"], market) == [0]  # momentum only: no market group
-    w = gbrt.make(spec, market, fold, tmp_path)(market, np.zeros(n))
+    provider = gbrt.make(spec, market, fold, tmp_path)
+    w = provider(market, np.zeros(n))
     held = np.flatnonzero(w)
     assert len(held) >= 3 and w[held] == pytest.approx(1 / len(held))  # top decile of 30, 1/k
     assert signal[held].min() > np.median(signal)  # the forecasts follow the signal
     backtest.rebalance(np.zeros(n), w, market.member[-1], 1.0, 0.0)  # a valid uncapped target
+    score, _ = provider.decide(market, np.zeros(n))  # the score is the forecast
+    model = pickle.loads((tmp_path / "model.pkl").read_bytes())
+    assert np.array_equal(score(market.x[-1]), model.predict(market.x[-1][:, [0]]))
 
 
 BLB = {"inputs": ["technical"], "tau": 1.0, "idio_half_life": 175, "weight_cap": 0.1}
@@ -223,3 +232,18 @@ def test_blb_provider_returns_a_valid_target_and_parallel_equals_serial(toy_mark
     backtest.rebalance(np.zeros(60), w, market.member[-1], 0.1, 0.0)  # long-only, sum 1, cap
     monkeypatch.setattr(blb, "JOBS", 1)  # skfolio regressions and ARIMA searches in-process
     assert np.array_equal(blb.make(BLB, market, FOLD, Path())(market, np.zeros(60)), w)
+
+
+@pytest.mark.filterwarnings("ignore")
+def test_blb_score_is_the_posterior_mean_and_a_flat_input_drops_its_term(toy_market, monkeypatch):
+    market = _apt_market(toy_market, 2, 0.01, t=400)
+    monkeypatch.setattr(blb, "_views", lambda f: np.full(f.shape[1], 1e-4))  # no ARIMA
+    score, _ = blb.make(BLB, market, FOLD, Path()).decide(market, np.zeros(60))
+    model = blb.posterior(BLB, market)
+    rd, fm = model.return_distribution_, model.factor_model_
+    assert list(fm.factor_names) == ["market", *BLB_INPUTS]
+    assert np.array_equal(score(market.x[-1]), rd.mu)  # exact: the weights do not change
+    x = market.x[-1].copy()
+    x[:, 1] = 0.0  # volatility zeroed: its factor (market first) leaves the posterior mean
+    term = fm.loading_matrix[:, 2] * fm.factor_mu[2]
+    assert np.abs(term).max() > 0 and score(x) == pytest.approx(rd.mu - term, abs=1e-15)

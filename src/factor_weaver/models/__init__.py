@@ -10,6 +10,9 @@ long-only, summing to 1, on today's members only, at most <weight_cap> each when
 model sets one (the optimizer benchmarks). Cash is engine-only. Every model goes through
 engine/backtest.py, so costs, universe exits and delistings are identical for the
 benchmarks and the RL policy.
+
+A provider that allocates on a per-stock score of today's inputs is a `Scored`: eval also
+reads the score, for its Rank IC and feature importance (eval/metrics.py).
 """
 
 import json
@@ -29,6 +32,26 @@ from factor_weaver.models.benchmarks import blb, equal_weight, gbrt, mean_varian
 log = logging.getLogger(__name__)
 
 Provider = Callable[[Market, np.ndarray], np.ndarray]
+Scorer = Callable[[np.ndarray], np.ndarray]  # today's inputs x [N, F] -> score [N], NaN if none
+Decision = tuple[Scorer, Callable[[np.ndarray], np.ndarray]]  # (scorer, score -> weights)
+
+
+@dataclass(frozen=True)
+class Scored:
+    """A provider that allocates on a per-stock score of today's inputs: the expected excess
+    return of the forecasting benchmarks, the mean policy weight of rl.
+
+    `decide(market, held)` does what depends on the history once per decision day and returns
+    (scorer, allocate): the scorer maps today's inputs to the score, allocate maps the score to
+    target weights. eval re-applies the scorer to perturbed inputs, the model held fixed. The
+    benchmarks import it inside `make`, as this module imports them.
+    """
+
+    decide: Callable[[Market, np.ndarray], Decision]
+
+    def __call__(self, market: Market, held: np.ndarray) -> np.ndarray:
+        score, allocate = self.decide(market, held)
+        return allocate(score(market.x[-1]))
 
 
 @dataclass(frozen=True)
