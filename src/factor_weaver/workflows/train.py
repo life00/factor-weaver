@@ -1,6 +1,6 @@
 """Training workflow: `factor-weaver train [MODEL ...]` fits models on each walk-forward fold.
 
-One unit of work per model and test year, in <models_out>/<name>/<year>/:
+One unit of work per model and test year, all fitted in parallel, in <models_out>/<name>/<year>/:
 - state.json: the panel, spec and fold scheme of the fit, written before fitting; only the
   spec keys `fit` reads (Model.fit_keys) must match the current config
 - done: the fit finished
@@ -43,10 +43,23 @@ def _status(cfg: dict[str, Any], name: str, path: Path, refresh: bool) -> str:
     return "done" if (path / "done").exists() else "resume"
 
 
+def _fit(fit: Any, spec: dict[str, Any], market: mkt.Market, fold: folds.Fold, path: Path) -> bool:
+    """One fold, in a worker process; False if the model cannot train yet."""
+    try:
+        fit(spec, market.upto(fold.valid.stop - 1), fold, path)
+    except NotImplementedError:
+        shutil.rmtree(path)
+        return False
+    (path / "done").touch()
+    return True
+
+
 def run(cfg: dict[str, Any], args: argparse.Namespace) -> None:
+    from joblib import Parallel, delayed  # lazy, as the model packages
+
     folds.set_window(cfg, args.start, args.end)
     years = folds.years(cfg)
-    market = None
+    market, jobs = None, []
     for name in models.select(cfg, args.models):
         model, named = models.get(cfg, name), name in args.models
         if model.fit is None:
@@ -69,13 +82,20 @@ def run(cfg: dict[str, Any], args: argparse.Namespace) -> None:
                 shutil.rmtree(path, ignore_errors=True)
                 path.mkdir(parents=True)
                 (path / "state.json").write_text(json.dumps(want))
-            log.info("%s: fitting %d", name, fold.year)
-            try:
-                model.fit(want["spec"], market.upto(fold.valid.stop - 1), fold, path)
-            except NotImplementedError:
-                shutil.rmtree(path)
-                if not any(root.iterdir()):
-                    root.rmdir()
-                models.skip(name, named, "training is not implemented yet")
-                break
-            (path / "done").touch()
+            jobs.append((name, named, model.fit, want["spec"], fold, path))
+    if not jobs:
+        return
+    # every fold of every model at once, one process per core; folds are independent
+    log.info("fitting %d folds in parallel", len(jobs))
+    fits = (delayed(_fit)(fit, spec, market, fold, path) for _, _, fit, spec, fold, path in jobs)
+    failed = {}
+    for (name, named, _, _, fold, _), ok in zip(jobs, Parallel(-1, return_as="generator")(fits)):
+        if ok:
+            log.info("%s: fitted %d", name, fold.year)
+        else:
+            failed[name] = named
+    for name, named in failed.items():
+        root = Path(cfg["models_out"]) / name
+        if not any(root.iterdir()):
+            root.rmdir()
+        models.skip(name, named, "training is not implemented yet")

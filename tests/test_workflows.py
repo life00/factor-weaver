@@ -19,6 +19,15 @@ from factor_weaver.workflows import evaluate, report, train
 YEARS = range(2020, 2022)
 
 
+@pytest.fixture(autouse=True)
+def serial():
+    """train and eval in this process: the fake models below are monkeypatched in."""
+    from joblib import parallel_config
+
+    with parallel_config(backend="sequential"):
+        yield
+
+
 def _cfg(tmp_path: Path, **entries: Any) -> dict[str, Any]:
     return {
         "clean": {"out": str(tmp_path / "panel.parquet"), "fit_end": "2016-01-01"},

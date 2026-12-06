@@ -1,7 +1,8 @@
 """Evaluation workflow: `factor-weaver eval [MODEL ...]` through the shared engine.
 
 Each model is run walk-forward over the test years of <window>: one provider per fold, the
-portfolio carried from year to year. The result is tracked as one MLflow run.
+portfolio carried from year to year. The result is tracked as one MLflow run. Models run in
+parallel, one process each.
 """
 
 import argparse
@@ -163,24 +164,38 @@ def track(
         mlflow.log_artifacts(tmp)
 
 
+def _record(cfg: dict[str, Any], market: Market, name: str) -> tuple | None:
+    """walk_forward (or the reference) in a worker process; None if not implemented."""
+    if name == REFERENCE:
+        return reference(cfg, market), None, None
+    try:
+        return walk_forward(cfg, market, name)
+    except NotImplementedError:
+        return None
+
+
 def run(cfg: dict[str, Any], args: argparse.Namespace) -> None:
+    from joblib import Parallel, delayed  # lazy, as the model packages
+
     folds.set_window(cfg, args.start, args.end)
     years = folds.years(cfg)
-    market = None
+    names = []
     for name in models.select(cfg, args.models, also=(REFERENCE,)):
-        named = name in args.models
         if name != REFERENCE and models.get(cfg, name).fit and not models.ready(cfg, name, years):
-            models.skip(name, named, f"not trained on this panel and config; run `train {name}`")
+            why = f"not trained on this panel and config; run `train {name}`"
+            models.skip(name, name in args.models, why)
             continue
-        market = market or mkt.load(cfg)
-        try:
-            if name == REFERENCE:
-                daily, weights, ic = reference(cfg, market), None, None
-            else:
-                daily, weights, ic = walk_forward(cfg, market, name)
-        except NotImplementedError:
-            models.skip(name, named, "not implemented yet")
+        names.append(name)
+    if not names:
+        return
+    market = mkt.load(cfg)
+    # one process per model, tracked here as each finishes in order (one MLflow writer)
+    runs = (delayed(_record)(cfg, market, name) for name in names)
+    for name, record in zip(names, Parallel(len(names), return_as="generator")(runs)):
+        if record is None:
+            models.skip(name, name in args.models, "not implemented yet")
             continue
+        daily, weights, ic = record
         result = metrics(daily, market.rf[market.dates.get_indexer(daily.index)])
         if ic is not None:
             result |= signal(ic)

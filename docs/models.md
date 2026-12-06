@@ -95,8 +95,10 @@ flowchart LR
   - only the spec keys `fit` reads must match the current config (`Model.fit_keys`, default the whole spec): gbrt is not refitted for a new `fees_bps`, rl is (costs enter its reward)
   - a finished fold is skipped; an unfinished one is fitted again in place, so a model can continue from what it saved
   - a fold fitted with another panel or config is never reused or deleted silently: `--refresh` refits it
+  - the folds of all named models are fitted in parallel, one process per core (joblib); they are independent
 - `factor-weaver eval [MODEL ...]`
   - never trains; a trainable model that is not trained on the current panel and config is an error when named, skipped with a warning otherwise
+  - models run in parallel, one process each; MLflow runs are logged from the main process as each finishes, in order
 - models without a `fit` (1/N, mean-variance, blb) have nothing to train: they estimate from the data up to each rebalance
 - inputs and variants
   - `inputs`: groups of `engine.market.INPUTS` — `ret`, `technical`, `fundamental`, `fund_date`, `behavioral`, `market`; gbrt, blb and rl default to all but `market` (one value per day: gbrt would time the market, blb's ranked exposure is zero for every stock)
