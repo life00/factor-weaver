@@ -78,8 +78,11 @@ def skip(name: str, named: bool, why: str) -> None:
 
 
 def spec(cfg: dict[str, Any], name: str) -> dict[str, Any]:
-    """The shared engine settings overlaid with the model's own <models.name> entry."""
-    return {k: cfg[k] for k in ENGINE} | (cfg["models"].get(name) or {})
+    """The shared engine settings, overlaid with the base entry a variant names in its `model`
+    key, overlaid with the <models.name> entry itself: a variant overrides only what changes."""
+    entry = cfg["models"].get(name) or {}
+    base = cfg["models"].get(entry.get("model", name)) or {}
+    return {k: cfg[k] for k in ENGINE} | base | entry
 
 
 def get(cfg: dict[str, Any], name: str) -> Model:

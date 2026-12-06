@@ -84,8 +84,32 @@ def test_spec_overlays_the_model_entry_and_every_entry_is_registered():
     assert models.spec(cfg, "equal_weight") == engine and engine["rebalance"] == "M"
     assert models.spec(cfg, "rl")["rebalance"] == "D"  # the entry wins
     assert models.spec(cfg, "index_buy_hold") == engine  # the reference has no entry
-    for name in cfg["models"]:
-        assert models.get(cfg, name) is models.REGISTRY[name]
+    for name, entry in cfg["models"].items():
+        assert models.get(cfg, name) is models.REGISTRY[(entry or {}).get("model", name)]
+
+
+def test_a_variant_inherits_its_base_entry_and_overrides_its_own_keys():
+    cfg = {
+        "fees_bps": 10, "no_trade_band": 0.01, "rebalance": "M",
+        "models": {
+            "gbrt": {"trees": 1000, "inputs": ["ret", "behavioral"]},
+            "gbrt_lean": {"model": "gbrt", "inputs": ["ret"], "fees_bps": 0},
+        },
+    }  # fmt: skip
+    assert models.spec(cfg, "gbrt_lean") == {
+        "fees_bps": 0, "no_trade_band": 0.01, "rebalance": "M",
+        "model": "gbrt", "trees": 1000, "inputs": ["ret"],
+    }  # fmt: skip
+    assert models.get(cfg, "gbrt_lean") is models.REGISTRY["gbrt"]
+
+
+def test_features_select_input_groups_in_market_order(toy_market):
+    market = dataclasses.replace(
+        toy_market(np.zeros((1, 1))), inputs=("ret_n", "momentum", "fund_date_n", "vix_n")
+    )
+    assert mkt.features(["fund_date", "ret"], market) == [0, 2]
+    with pytest.raises(SystemExit, match="unknown input group 'price'"):
+        mkt.features(["price"], market)
 
 
 def _with_inputs(market, x, rf=0.0):
@@ -128,7 +152,7 @@ def test_gbrt_fits_on_training_tunes_on_validation_and_holds_the_top_decile(toy_
     gbrt.fit(spec, market, fold, tmp_path)
     tuning = json.loads((tmp_path / "tuning.json").read_text())
     assert 1 <= tuning["chosen"]["trees"] <= 20 and tuning["rows"]["train"] > 0
-    assert gbrt.features(spec, market) == [0]  # momentum only: the market group is left out
+    assert mkt.features(spec["inputs"], market) == [0]  # momentum only: no market group
     w = gbrt.make(spec, market, fold, tmp_path)(market, np.zeros(n))
     held = np.flatnonzero(w)
     assert len(held) >= 3 and w[held] == pytest.approx(1 / len(held))  # top decile of 30, 1/k

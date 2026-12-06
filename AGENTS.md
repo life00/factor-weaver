@@ -80,7 +80,7 @@ tests/                # pytest checks on synthetic data
 
 - When adding code, start with `pyproject.toml`, a dependency manifest, and a linter config before writing implementation.
 - Adding a data source/step: create the module under `data/fetch/` or `data/build/`, add one `Step` entry to `STEPS` in `data/pipeline.py`, add its output keys to `config/data.yaml`.
-- Adding a model: one module with `make` (and `fit` if it learns per fold) under `models/benchmarks/` or `models/rl/`, one `REGISTRY` entry in `models/__init__.py`, one entry under `models:` in `config/models.yaml`. A variant of an existing model is only a config entry with a `model:` key.
+- Adding a model: one module with `make` (and `fit` if it learns per fold) under `models/benchmarks/` or `models/rl/`, one `REGISTRY` entry in `models/__init__.py`, one entry under `models:` in `config/models.yaml`. A variant of an existing model is only a config entry with a `model:` key naming its base entry; it inherits that entry and overrides only the keys it sets. Feature models select `engine.market.INPUTS` groups through `inputs`.
 - Models never read data files: they get a `Market` cut at the decision day (`upto`), and their targets must pass the engine's validation (long-only, sum 1, members only, `weight_cap` when the model sets one).
 - Diagrams live inline as mermaid in `docs/`; keep the minimal nested-bullet style of existing docs.
 - The thesis is written in LaTeX in a separate directory (not here).

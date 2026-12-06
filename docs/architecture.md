@@ -56,7 +56,7 @@ flowchart TB
   - the only reader of `data/processed/panel.parquet` outside the data pipeline
   - `Market`: `dates` (T trading days), `assets` (N universe RICs), `ret` [T, N], `member` [T, N], `x` [T, N, 17 inputs], `rf` [T], `mkt` [T]
   - `upto(t)`: views cut at day `t`; a model only ever receives a market cut at its decision time, so it cannot look ahead
-  - `INPUTS`: the input columns by group (price, technical, fundamental, behavioral, market), the hook for feature-group variants
+  - `INPUTS`: the input columns by group (ret, technical, fundamental, fund_date, behavioral, market); `features(groups, market)` gives the `x` columns of a model's `inputs`
 - engine (`engine/backtest.py`)
   - one day: forced exits at yesterday's close → returns and drift → rebalance at today's close on the model's schedule (`docs/models.md`)
   - the same functions serve the backtest loop (`run`) and, later, the RL environment: one accounting for training and evaluation
@@ -64,8 +64,8 @@ flowchart TB
 - model contract (`models/__init__.py`)
   - `Model(make, fit)`: `make` builds the provider of one fold, `fit` (optional) learns from the fold's training and validation years and saves under the fold directory
   - provider: `(market up to today, weights held) → target weights`
-  - `spec(cfg, name)`: the engine settings of `eval.yaml` overlaid with the model's `models.yaml` entry
-  - `models.yaml: models` lists the runs; an entry's `model` key names the implementation in `models.REGISTRY` (default: its own name), so a variant is one more entry
+  - `spec(cfg, name)`: the engine settings of `eval.yaml`, overlaid with the base entry named by the entry's `model` key, overlaid with the model's own `models.yaml` entry
+  - `models.yaml: models` lists the runs; an entry's `model` key names the implementation in `models.REGISTRY` (default: its own name), so a variant is one more entry that overrides only what changes
   - fitted state: `experiments/models/<name>/<year>/` with `state.json` (panel hash, spec, fold scheme; only the spec keys in `Model.fit_keys` must match) and `done`
 - walk-forward (`eval/folds.py`)
   - one `Fold(year, train, valid, test)` per test year of `eval.yaml: window`; index ranges into `Market.dates`

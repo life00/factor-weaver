@@ -83,6 +83,10 @@ flowchart LR
 - `factor-weaver eval [MODEL ...]`
   - never trains; a trainable model that is not trained on the current panel and config is an error when named, skipped with a warning otherwise
 - models without a `fit` (1/N, mean-variance, blb) have nothing to train: they estimate from the data up to each rebalance
+- inputs and variants
+  - `inputs`: groups of `engine.market.INPUTS` — `ret`, `technical`, `fundamental`, `fund_date`, `behavioral`, `market`; gbrt, blb and rl default to all but `market` (one value per day: gbrt would time the market, blb's ranked exposure is zero for every stock)
+  - a variant is a `models.yaml` entry whose `model` names a base entry: it inherits that entry and overrides only the keys it sets, engine keys included (`fees_bps`, `rebalance`, `no_trade_band`); its own fitted folds and MLflow run, under its own name
+  - `gbrt_no_ret_fund_date`, `blb_no_ret_fund_date`: without the `ret` and `fund_date` groups; `rl_market`: every group, `market` included
 
 ## equal_weight — 1/N
 
@@ -180,4 +184,4 @@ flowchart LR
 - `models/rl/env.py`: a loop over the engine functions (`rebalance`, then `mark` and `net` of the next day), so training pays exactly what evaluation pays
 - `models/rl/ppo.py` (`fit`): one policy per fold, each warm-started from the previous fold's selected checkpoint; resumable mid-fold (`last.pt`); the checkpoint is selected on the validation years through `engine.backtest.run` (`best.pt`)
 - `models/rl/policy.py` (`make`): the trained policy as a provider — the mean of its Dirichlet → the engine treats it identically to the benchmarks
-- config: `rebalance`, `seed` (several seeds are optional: one more `models.yaml` entry each)
+- config: `inputs`, `rebalance`, `seed` (several seeds are optional: one more `models.yaml` entry each)

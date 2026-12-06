@@ -34,7 +34,10 @@
     - [ ] why is GBRT worse than mean variance even without fees?
   - [ ] blb (Kolm & Ritter BLB)
   - [ ] models/rl/ env, model, ppo, policy adapter (warm-started folds, resumable training)
-  - [ ] variants: feature-group ablations, cost sensitivity, rebalance frequency (one `models.yaml` entry each)
+  - variants (one `models.yaml` entry each, inheriting its base: `model:` key)
+    - [x] mechanism + default inputs (all stock-level groups, no market)
+    - [x] feature-group variants: `gbrt_no_ret_fund_date`, `blb_no_ret_fund_date`, `rl_market`
+    - [ ] cost sensitivity, rebalance frequency
   - [ ] define evaluation with a proper statistical test
 - admin
   - [x] write a progress report: **deadline: November 22**

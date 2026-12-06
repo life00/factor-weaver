@@ -26,9 +26,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
-from factor_weaver.engine.market import YEAR, Market
+from factor_weaver.engine.market import YEAR, Market, features
 from factor_weaver.eval.folds import Fold
-from factor_weaver.models.benchmarks.gbrt import features
 from factor_weaver.models.benchmarks.optimize import tangency
 
 if TYPE_CHECKING:
@@ -107,7 +106,7 @@ def posterior(spec: dict[str, Any], market: Market, views: np.ndarray | None = N
     from skfolio.moments import EmpiricalCovariance, EmpiricalMu, EquilibriumMu
     from skfolio.prior import BlackLitterman, EmpiricalPrior
 
-    cols = features(spec, market)
+    cols = features(spec["inputs"], market)
     names = [market.inputs[i] for i in cols]
     panel = AssetPanel(
         fields={

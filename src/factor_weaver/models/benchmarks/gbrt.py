@@ -18,23 +18,11 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from factor_weaver.engine.market import INPUTS, Market, schedule
+from factor_weaver.engine.market import Market, features, schedule
 from factor_weaver.eval.folds import Fold
 
 if TYPE_CHECKING:
     from factor_weaver.models import Provider
-
-
-def features(spec: dict[str, Any], market: Market) -> list[int]:
-    """The Market.x columns of the <inputs> groups (engine.market.INPUTS).
-
-    The market group (rf, market return, VIX) is left out by default: it is the same for
-    every stock on a day, so trees that split on it forecast the market, not the cross-section,
-    and the tangency gets one return for all members. GKX use macro predictors only
-    interacted with characteristics, never alone [gu-2020-empirical-asset-pricing-ml].
-    """
-    wanted = {c for group in spec["inputs"] for c in INPUTS[group]}
-    return [i for i, c in enumerate(market.inputs) if c in wanted]
 
 
 def samples(
@@ -84,7 +72,7 @@ def fit(spec: dict[str, Any], market: Market, fold: Fold, path: Path) -> None:
     one fit per (depth, learning rate). The chosen setting is refitted with its number of
     trees (same trees: deterministic).
     """
-    cols = features(spec, market)
+    cols = features(spec["inputs"], market)
     x, y, horizon = samples(market, fold.train, spec["rebalance"], cols)
     xv, yv, _ = samples(market, fold.valid, spec["rebalance"], cols)
     grid = []
@@ -114,7 +102,7 @@ def make(spec: dict[str, Any], market: Market, fold: Fold, path: Path) -> Provid
     breakpoint join the top decile: 5 names at 20% each for 49 or 50 members.
     """
     model = pickle.loads((path / "model.pkl").read_bytes())
-    inputs = features(spec, market)
+    inputs = features(spec["inputs"], market)
 
     def weights(market: Market, held: np.ndarray) -> np.ndarray:
         members = np.flatnonzero(market.member[-1])

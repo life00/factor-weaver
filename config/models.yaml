@@ -1,24 +1,33 @@
-# Models to train and evaluate (docs/models.md). Each entry is one run, named by its key;
-# `model` names the implementation in models.REGISTRY and defaults to the key. An entry may
-# override the engine's `rebalance` (eval.yaml). The S&P 500 reference (index_buy_hold) is
-# not a model and needs no entry.
+# One run per entry (docs/models.md). `model` names the models.REGISTRY implementation, default
+# the key; a variant names a base entry there and overrides only the keys it sets, eval.yaml
+# engine keys included.
 models:
   equal_weight: {}
   mean_variance:
-    lookback_days: 1260 # rolling window (5y daily)
-    min_history: 252 # returns a stock needs in the window to be eligible, else weight 0
-    weight_cap: 0.10 # per-name cap on the tangency weights; also enforced by the engine
-  gbrt: # GKX GBRT+H forecasts (Internet Appendix Alg. 4, Table A.5), top-decile equal-weighted sort
-    depth: [1, 2] # tree depth L
-    learning_rate: [0.01, 0.1] # step nu
-    trees: 1000 # max number of trees B; B chosen on validation with staged predictions
-    huber_quantile: 0.999 # Huber xi
-    inputs: [price, technical, fundamental, behavioral] # INPUTS groups; no market group (gbrt.features)
-  blb: # Black-Litterman-Bayes: Kolm & Ritter (2021), derivation Kolm & Ritter (2017), via skfolio
-    inputs: [price, technical, fundamental, behavioral] # INPUTS groups, one factor per column, as gbrt
-    tau: 1.0 # V = tau * F, Omega = tau * diag(F) (2017 example: V = F, omega_i^2 = v_ii)
-    weight_cap: 0.10 # per-name cap on the tangency weights; also enforced by the engine
-    idio_half_life: 175 # residual variance half-life: average data age of a 2-year window
-  rl: # the thesis model (placeholder)
-    rebalance: D # native daily cadence
+    lookback_days: 1260
+    min_history: 252 # returns needed in the window, else weight 0
+    weight_cap: 0.10
+  gbrt:
+    depth: [1, 2]
+    learning_rate: [0.01, 0.1]
+    trees: 1000 # max; chosen on validation
+    huber_quantile: 0.999
+    inputs: &inputs [ret, technical, fundamental, fund_date, behavioral] # engine.market.INPUTS
+  blb:
+    inputs: *inputs
+    tau: 1.0
+    weight_cap: 0.10
+    idio_half_life: 175 # average data age of a 2-year window
+  rl:
+    inputs: *inputs
+    rebalance: D
     seed: 0
+  gbrt_no_ret_fund_date:
+    model: gbrt
+    inputs: [technical, fundamental, behavioral]
+  blb_no_ret_fund_date:
+    model: blb
+    inputs: [technical, fundamental, behavioral]
+  rl_market:
+    model: rl
+    inputs: [ret, technical, fundamental, fund_date, behavioral, market]

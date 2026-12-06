@@ -18,11 +18,12 @@ from factor_weaver.data.build.fundamental import FUNDAMENTAL_FEATURES
 from factor_weaver.data.build.technical import TECHNICAL_FEATURES
 
 YEAR = 252  # trading days per year
-# model-input columns of <clean.out> by group (feature-group variants select groups)
+# model-input columns of <clean.out> by group; a model's <inputs> lists groups (features)
 INPUTS: dict[str, list[str]] = {
-    "price": ["ret_n"],
+    "ret": ["ret_n"],
     "technical": TECHNICAL_FEATURES,
-    "fundamental": [*FUNDAMENTAL_FEATURES, "fund_date_n"],
+    "fundamental": FUNDAMENTAL_FEATURES,
+    "fund_date": ["fund_date_n"],
     "behavioral": BEHAVIORAL_FEATURES,
     "market": ["rf_n", "mkt_ret_n", "vix_n"],
 }
@@ -55,6 +56,22 @@ class Market:
             self.rf[:n],
             self.mkt[:n],
         )
+
+
+def features(groups: list[str], market: Market) -> list[int]:
+    """The Market.x columns of the given INPUTS groups, in Market.inputs order.
+
+    No model takes the market group (rf, market return, VIX) by default: it is the same for
+    every stock on a day, so trees that split on it forecast the market, not the
+    cross-section, and its rank-normalized BLB exposure is zero for every stock. GKX use
+    macro predictors only interacted with characteristics, never alone
+    [gu-2020-empirical-asset-pricing-ml].
+    """
+    unknown = [g for g in groups if g not in INPUTS]
+    if unknown:
+        raise SystemExit(f"unknown input group '{unknown[0]}'; available: {', '.join(INPUTS)}")
+    wanted = {c for group in groups for c in INPUTS[group]}
+    return [i for i, c in enumerate(market.inputs) if c in wanted]
 
 
 def load(cfg: dict[str, Any]) -> Market:
