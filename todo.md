@@ -30,17 +30,9 @@
   - [x] shared engine + 1/N + S&P500 reference + mean_variance + optimize + train/eval/report workflows + MLflow + tests
   - [x] model diagnostics in `eval`: Rank IC of the score and per-input feature importance (Rank IC drop with the input zeroed, model fixed) for `Scored` providers
   - [x] gbrt (GKX GBRT)
-    - [ ] GBRT are overfit on market-wide features and ignore stock-level features
-    - [ ] GBRT excessive trading
-    - [ ] why is GBRT worse than mean variance even without fees?
-  - [ ] blb (Kolm & Ritter BLB)
-  - [ ] models/rl/ env, model, ppo, policy adapter (warm-started folds, resumable training)
-  - variants (one `models.yaml` entry each, inheriting its base: `model:` key)
-    - [x] mechanism + default inputs (the 12 characteristics: technical, fundamental, behavioral)
-    - [x] feature-group variant: `rl_market`
-    - [x] rebalance frequency: `mean_variance_Q`, `gbrt_Q`, `blb_Q`
-    - [x] no fees: `mean_variance_no_fees`, `gbrt_no_fees`, `blb_no_fees`
-    - [x] behavioral ablation: `gbrt_no_behavioral`, `blb_no_behavioral`
+  - [x] blb (Kolm & Ritter BLB)
+  - variants
   - [ ] define evaluation with a proper statistical test
+  - [ ] models/rl/ env, model, ppo, policy adapter (warm-started folds, resumable training)
 - admin
   - [x] write a progress report: **deadline: November 22**
