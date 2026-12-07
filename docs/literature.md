@@ -97,6 +97,8 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
     - Kolm & Ritter (2021): BLB replicated for the econometric benchmark
     - Jo et al. (2026): ML predictability inflated by microcaps; large-cap top-50 universe keeps the comparison conservative
     - Drobetz et al. (2020): long-only ML portfolios remain profitable after transaction costs
+  - significance
+    - Ledoit & Wolf (2008): HAC and studentized block-bootstrap tests of the difference of two Sharpe ratios, robust to heavy tails and volatility clustering, unlike the Jobson–Korkie–Memmel test (i.i.d. normal returns); its HAC version is the Sharpe difference test in `report`
 
 ## Sources
 
@@ -131,6 +133,7 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
 - Liu, X.-Y., Xia, Z., Rui, J., Gao, J., Yang, H., Zhu, M., Wang, C. D., Wang, Z., & Guo, J. (2022). FinRL-Meta: Market environments and benchmarks for data-driven financial reinforcement learning. _Advances in Neural Information Processing Systems_, _35_. <https://doi.org/10.48550/arXiv.2211.03107>
 - Lewellen, J. (2015). The Cross-section of Expected Stock Returns. _Critical Finance Review_, _4_(1), 1-44. <https://doi.org/10.1561/104.00000024>
 - Lesmond, D. A., Ogden, J. P., & Trzcinka, C. A. (1999). A New Estimate of Transaction Costs. _The Review of Financial Studies_, _12_(5), 1113-1147. <https://consensus.app/papers/details/d552cbda778c5425a2550156f5d85ab0/>
+- Ledoit, O., & Wolf, M. (2008). Robust performance hypothesis testing with the Sharpe ratio. _Journal of Empirical Finance_, _15_(5), 850-859. <https://doi.org/10.1016/j.jempfin.2008.03.002>
 - Mantshimuli, L. (2025). Sentiment-Aware Portfolio Optimization: CVaR-Based Diversification With Deep Reinforcement Learning. _IEEE Access_. <https://doi.org/10.1109/access.2025.3624652>
 - Markowitz, H. (1952). Portfolio Selection. _The Journal of Finance_, _7_(1), 77-91. <https://doi.org/10.1111/j.1540-6261.1952.tb01525.x>
 - Medhat, M., & Schmeling, M. (2022). Short-term Momentum. _The Review of Financial Studies_, _35_(3), 1480-1526. <https://doi.org/10.1093/rfs/hhab055>

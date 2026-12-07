@@ -69,8 +69,8 @@ def _provenance(cfg: dict[str, Any], runs: pd.DataFrame) -> None:
 
 def _tests(cfg: dict[str, Any], runs: pd.DataFrame, rf: pd.Series) -> pd.DataFrame:
     """Sharpe difference tests of one window's runs: each model against each reference
-    (`equal_weight`, the S&P 500), each variant against its base entry. HAC test of Ledoit &
-    Wolf (2008) on the daily excess returns."""
+    (`equal_weight`, the S&P 500), each variant against its base entry. HAC test on the daily
+    excess returns ([ledoit-2008-robust-sharpe-ratio-testing] Sec. 3.1)."""
     from financetoolkit.performance.performance_model import get_sharpe_ratio_difference
     from mlflow.artifacts import download_artifacts
 

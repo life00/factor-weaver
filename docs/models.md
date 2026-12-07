@@ -84,7 +84,7 @@ flowchart LR
     - negative: the score ranks better without the input
     - correlated inputs share credit (`ret_n`, `short_term_reversal`, `momentum`): zeroing one understates what the group carries
 - significance (`report`)
-  - Sharpe difference test of Ledoit & Wolf (2008), HAC version (financetoolkit `get_sharpe_ratio_difference`, Newey–West kernel), on the paired daily excess returns
+  - Sharpe difference test of Ledoit & Wolf (2008) [ledoit-2008-robust-sharpe-ratio-testing] Sec. 3.1, HAC version (financetoolkit `get_sharpe_ratio_difference`, Newey–West kernel), on the paired daily excess returns
   - pairs follow `models.yaml`: each model vs `equal_weight` and the S&P500 (`vs reference`), each variant vs the entry its `model` key names (`variant vs base`)
   - plain p-value per pair, as in the portfolio-comparison literature: few comparisons, fixed in advance
 - outputs
