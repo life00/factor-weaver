@@ -3,37 +3,66 @@
 import argparse
 import logging
 import math
+from pathlib import Path
 from typing import Any, cast
 
 import pandas as pd
+from rich import box
 from rich.table import Table
 
+from factor_weaver import models
+from factor_weaver.engine import market as mkt
 from factor_weaver.eval.metrics import METRICS, SIGNAL
 from factor_weaver.output import out
+from factor_weaver.workflows.evaluate import REFERENCE
 
 log = logging.getLogger(__name__)
+
+# printed precision per metric (the CSV keeps full precision); default {:.2f}
+FORMAT = {
+    "cagr": "{:.1%}",
+    "volatility": "{:.1%}",
+    "max_drawdown": "{:.1%}",
+    "avg_turnover": "{:.1f}",
+    "rank_ic": "{:.3f}",
+}
 
 
 def add_arguments(sub: Any) -> None:
     parser = sub.add_parser("report", help="Compare tracked eval runs (MLflow) in a table")
     parser.add_argument("--experiment", metavar="NAME", help="override eval.yaml experiment")
     parser.add_argument("--out", metavar="PATH", help="write the table as CSV")
-    parser.set_defaults(func=run, configs=("eval",))
+    parser.set_defaults(func=run, configs=("data", "eval", "models"))
 
 
-def _label(value: Any) -> str:
-    if isinstance(value, float):
-        return "" if math.isnan(value) else f"{value:.3f}"
-    return str(value)
-
-
-def _print(title: str, block: pd.DataFrame) -> None:
-    table = Table(title=title)
+def _print(title: str, block: pd.DataFrame, fmt: dict[str, str], default: str) -> None:
+    table = Table(title=title, box=box.SIMPLE_HEAD)
     for col in block.columns:
-        table.add_column(col.replace("_", " "), no_wrap=col == block.columns[0])
+        first = col == block.columns[0]
+        table.add_column(col.replace("_", " "), no_wrap=first, justify="left" if first else "right")
     for _, row in block.iterrows():
-        table.add_row(*(_label(value) for value in row))
+        cells = [str(row.iloc[0])]
+        for col, value in row.iloc[1:].items():
+            nan = isinstance(value, float) and math.isnan(value)
+            cells.append("" if nan else fmt.get(str(col), default).format(value))
+        table.add_row(*cells)
     out.print(table)
+
+
+def _provenance(cfg: dict[str, Any], runs: pd.DataFrame) -> None:
+    """Warn when the reported runs are not from the current panel or from one code version."""
+    panel = Path(cfg["clean"]["out"])
+    if panel.exists():
+        stale = runs.loc[runs["tags.panel"] != mkt.fingerprint(cfg), "tags.model"]
+        if not stale.empty:
+            log.warning("evaluated on another panel, re-run eval: %s", ", ".join(stale.unique()))
+    by_git = runs.groupby("tags.git", sort=False)["tags.model"].unique()
+    if len(by_git) > 1:
+        log.warning(
+            "runs from %d code versions: %s",
+            len(by_git),
+            "; ".join(f"{git}: {', '.join(names)}" for git, names in by_git.items()),
+        )
 
 
 def run(cfg: dict[str, Any], args: argparse.Namespace) -> None:
@@ -50,21 +79,36 @@ def run(cfg: dict[str, Any], args: argparse.Namespace) -> None:
     if runs.empty:
         log.warning("no eval runs in experiment '%s'", experiment)
         return
+    # the configured models only, in models.yaml order; runs of removed entries are left out
+    order = {name: i for i, name in enumerate(models.select(cfg, [], also=(REFERENCE,)))}
+    gone = runs.loc[~runs["tags.model"].isin(order), "tags.model"].unique()
+    if len(gone):
+        log.info("not in models.yaml, left out: %s", ", ".join(gone))
+    runs = cast(pd.DataFrame, runs[runs["tags.model"].isin(order)])
+    if runs.empty:
+        log.warning("no eval runs of a configured model in experiment '%s'", experiment)
+        return
     # the latest run of each model per evaluation window; windows are not comparable
     keys = ["tags.window", "tags.model"]
     runs = runs.sort_values("start_time").drop_duplicates(keys, keep="last")
+    runs = runs.assign(order=runs["tags.model"].map(order.get)).sort_values(
+        ["tags.window", "order"]
+    )
+    runs = runs.dropna(axis=1, how="all")  # metrics only older runs have, e.g. removed inputs
+    _provenance(cfg, runs)
     importance = [c for c in runs.columns if c.startswith("metrics.importance.")]
     wanted = [*(f"metrics.{m}" for m in (*METRICS, *SIGNAL)), *importance]
     metric_cols = [c for c in wanted if c in runs.columns]
-    cols = [*keys, *metric_cols]
-    table = cast(pd.DataFrame, runs.sort_values(["tags.window", "start_time"])[cols])
+    table = cast(pd.DataFrame, runs[[*keys, *metric_cols]])
     table.columns = ["window", "model", *(c.removeprefix("metrics.") for c in metric_cols)]
     if args.out:
         table.to_csv(args.out, index=False)
     for window, block in table.groupby("window", sort=False):
         imp = block.set_index("model").filter(like="importance.").dropna(how="all")
-        _print(f"test window {window}", block.drop(columns=["window", *imp.columns]))
+        _print(
+            f"test window {window}", block.drop(columns=["window", *imp.columns]), FORMAT, "{:.2f}"
+        )
         if not imp.empty:  # inputs as rows, most important across models first; models as columns
             imp = imp.T.rename(index=lambda c: c.removeprefix("importance.")).rename_axis("input")
             imp = imp.loc[cast(pd.Series, imp.mean(axis=1)).sort_values(ascending=False).index]
-            _print(f"feature importance (ΔRank IC), {window}", imp.reset_index())
+            _print(f"feature importance (ΔRank IC), {window}", imp.reset_index(), {}, "{:.3f}")

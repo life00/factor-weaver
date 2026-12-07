@@ -79,7 +79,7 @@ flowchart TB
   - `factor-weaver data` → raw caches → interim/processed datasets
   - `factor-weaver train` → fitted folds under `experiments/models` (skips finished folds, resumes unfinished ones, `--refresh` refits)
   - `factor-weaver eval` → each selected model walk-forward through the shared engine → one MLflow run each
-  - `factor-weaver report` → MLflow query → the latest run of each model per test window, table/CSV
+  - `factor-weaver report` → MLflow query → the latest run of each configured model per test window, table/CSV; warns on mixed panel or code versions
 
 ## Status
 
