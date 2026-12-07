@@ -39,7 +39,8 @@
     - [x] mechanism + default inputs (the 12 characteristics: technical, fundamental, behavioral)
     - [x] feature-group variant: `rl_market`
     - [x] rebalance frequency: `mean_variance_Q`, `gbrt_Q`, `blb_Q`
-    - [ ] cost sensitivity (`fees_bps`)
+    - [x] no fees: `gbrt_0bps`, `blb_0bps`
+    - [x] behavioral ablation: `gbrt_no_behavioral`, `blb_no_behavioral`
   - [ ] define evaluation with a proper statistical test
 - admin
   - [x] write a progress report: **deadline: November 22**

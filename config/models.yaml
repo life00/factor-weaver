@@ -35,3 +35,17 @@ models:
   rl_market:
     model: rl
     inputs: [technical, fundamental, behavioral, market]
+  # no fees: is there a signal before costs?
+  gbrt_0bps:
+    model: gbrt
+    fees_bps: 0
+  blb_0bps:
+    model: blb
+    fees_bps: 0
+  # without behavioral inputs: do attention and sentiment add value?
+  gbrt_no_behavioral:
+    model: gbrt
+    inputs: [technical, fundamental]
+  blb_no_behavioral:
+    model: blb
+    inputs: [technical, fundamental]
