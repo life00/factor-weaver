@@ -36,9 +36,10 @@
   - [ ] blb (Kolm & Ritter BLB)
   - [ ] models/rl/ env, model, ppo, policy adapter (warm-started folds, resumable training)
   - variants (one `models.yaml` entry each, inheriting its base: `model:` key)
-    - [x] mechanism + default inputs (all stock-level groups, no market)
-    - [x] feature-group variants: `gbrt_no_ret_fund_date`, `blb_no_ret_fund_date`, `rl_market`
-    - [ ] cost sensitivity, rebalance frequency
+    - [x] mechanism + default inputs (the 12 characteristics: technical, fundamental, behavioral)
+    - [x] feature-group variant: `rl_market`
+    - [x] rebalance frequency: `mean_variance_Q`, `gbrt_Q`, `blb_Q`
+    - [ ] cost sensitivity (`fees_bps`)
   - [ ] define evaluation with a proper statistical test
 - admin
   - [x] write a progress report: **deadline: November 22**

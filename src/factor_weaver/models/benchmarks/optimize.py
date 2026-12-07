@@ -39,5 +39,10 @@ def tangency(mu: np.ndarray, cov: np.ndarray, rf: float, cap: float) -> np.ndarr
 
     frontier = EfficientFrontier(mu, cov, weight_bounds=(0, cap))
     frontier.max_sharpe(risk_free_rate=rf)
-    w = np.clip(frontier.weights, 0, None)  # solver noise below zero
+    # solver noise outside [0, cap] (up to ~4e-6 over the cap): clip, and the uncapped names
+    # absorb the difference, so the target passes the engine's validation
+    w = np.clip(frontier.weights, 0, cap)
+    free = w < cap
+    if w[free].sum() > 0:
+        w[free] *= (1 - w[~free].sum()) / w[free].sum()
     return w / w.sum()

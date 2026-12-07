@@ -12,7 +12,7 @@ models:
     learning_rate: [0.01, 0.1]
     trees: 1000 # max; chosen on validation
     huber_quantile: 0.999
-    inputs: &inputs [ret, technical, fundamental, fund_date, behavioral] # engine.market.INPUTS
+    inputs: &inputs [technical, fundamental, behavioral] # engine.market.INPUTS; every feature model
   blb:
     inputs: *inputs
     tau: 1.0
@@ -22,12 +22,16 @@ models:
     inputs: *inputs
     rebalance: D
     seed: 0
-  gbrt_no_ret_fund_date:
+  # quarterly trading: the cost and turnover sensitivity of each optimizing benchmark
+  mean_variance_Q:
+    model: mean_variance
+    rebalance: Q
+  gbrt_Q:
     model: gbrt
-    inputs: [technical, fundamental, behavioral]
-  blb_no_ret_fund_date:
+    rebalance: Q
+  blb_Q:
     model: blb
-    inputs: [technical, fundamental, behavioral]
+    rebalance: Q
   rl_market:
     model: rl
-    inputs: [ret, technical, fundamental, fund_date, behavioral, market]
+    inputs: [technical, fundamental, behavioral, market]

@@ -101,9 +101,15 @@ flowchart LR
   - models run in parallel, one process each; MLflow runs are logged from the main process as each finishes, in order
 - models without a `fit` (1/N, mean-variance, blb) have nothing to train: they estimate from the data up to each rebalance
 - inputs and variants
-  - `inputs`: groups of `engine.market.INPUTS` — `ret`, `technical`, `fundamental`, `fund_date`, `behavioral`, `market`; gbrt, blb and rl default to all but `market` (one value per day: gbrt would time the market, blb's ranked exposure is zero for every stock)
+  - `inputs`: groups of `engine.market.INPUTS` — `ret`, `technical`, `fundamental`, `fund_date`, `behavioral`, `market`; every feature model (gbrt, blb, rl) defaults to the same 12 stock characteristics, `technical`, `fundamental` and `behavioral`
+    - no `market` (one value per day: gbrt would time the market, blb's ranked exposure is zero for every stock)
+    - no `ret` (today's return) or `fund_date` (age of the report in force): not predictors in GKX or Kolm–Ritter, state signals for the RL policy at most; dropping them changed the Sharpe of gbrt and blb in opposite directions in 2010–2012 and 2013–2025
   - a variant is a `models.yaml` entry whose `model` names a base entry: it inherits that entry and overrides only the keys it sets, engine keys included (`fees_bps`, `rebalance`, `no_trade_band`); its own fitted folds and MLflow run, under its own name
-  - `gbrt_no_ret_fund_date`, `blb_no_ret_fund_date`: without the `ret` and `fund_date` groups; `rl_market`: every group, `market` included
+  - `mean_variance_Q`, `gbrt_Q`, `blb_Q`: quarterly rebalance, the cost and turnover sensitivity; the monthly entries are the replications (GKX horizon)
+    - in a scratch sweep (2010–2012 development window, 2013–2025 test window) quarterly trading cut gbrt and blb turnover from 17–19 to about 5.5 per year (cost about 1.8% → 0.5% per year), with Sharpe changes inside the noise
+  - `rl_market`: the default inputs plus `market`
+  - selection: variants were kept for a reason that holds in both windows, never for the test-window Sharpe (13 years: standard error about 0.28)
+    - dropped as noise or worse in both windows: mean_variance lookback 252/756 days and caps 5%/20%, gbrt single feature groups and a top-quintile portfolio, blb view confidence 0.1 (turnover 17 → 16 per year; `tau` scales V and Ω alike, so it leaves the posterior mean unchanged)
 
 ## equal_weight — 1/N
 
@@ -132,6 +138,7 @@ flowchart LR
 - risk-free rate: that day's `rf`, annualized
 - optimizer: shared `optimize.tangency` under its `weight_cap`
   - max-Sharpe always, no fallback objective: if no stock beats the risk-free rate or the cap cannot be met, PyPortfolioOpt raises and the run stops
+  - solver noise outside `[0, weight_cap]` (up to ~4e-6 over the cap) is clipped and the uncapped names absorb the difference
   - all 156 monthly problems of 2013–2025 solve
 - score: the window mean return of each eligible member; no inputs, so a Rank IC and no feature importance
 - config: `lookback_days`, `min_history`, `weight_cap`
