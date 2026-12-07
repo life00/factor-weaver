@@ -12,6 +12,7 @@ from rich.table import Table
 
 from factor_weaver import models
 from factor_weaver.engine import market as mkt
+from factor_weaver.engine.market import YEAR
 from factor_weaver.eval.metrics import METRICS, SIGNAL
 from factor_weaver.output import out
 from factor_weaver.workflows.evaluate import REFERENCE
@@ -44,7 +45,8 @@ def _print(title: str, block: pd.DataFrame, fmt: dict[str, str], default: str) -
         cells = [str(row.iloc[0])]
         for col, value in row.iloc[1:].items():
             nan = isinstance(value, float) and math.isnan(value)
-            cells.append("" if nan else fmt.get(str(col), default).format(value))
+            text = value if isinstance(value, str) else fmt.get(str(col), default).format(value)
+            cells.append("" if nan else text)
         table.add_row(*cells)
     out.print(table)
 
@@ -63,6 +65,33 @@ def _provenance(cfg: dict[str, Any], runs: pd.DataFrame) -> None:
             len(by_git),
             "; ".join(f"{git}: {', '.join(names)}" for git, names in by_git.items()),
         )
+
+
+def _tests(cfg: dict[str, Any], runs: pd.DataFrame, rf: pd.Series) -> pd.DataFrame:
+    """Sharpe difference tests of one window's runs: each model against each reference
+    (`equal_weight`, the S&P 500), each variant against its base entry. HAC test of Ledoit &
+    Wolf (2008) on the daily excess returns."""
+    from financetoolkit.performance.performance_model import get_sharpe_ratio_difference
+    from mlflow.artifacts import download_artifacts
+
+    excess = {}
+    for name, run_id in zip(runs["tags.model"], runs["run_id"]):
+        path = download_artifacts(run_id=run_id, artifact_path="daily.parquet")
+        daily = pd.read_parquet(path)
+        excess[name] = daily["ret"] - rf.loc[daily.index]
+    rows = []
+    for name in excess:
+        base = models.spec(cfg, name).get("model", name)
+        if base != name:
+            pairs = [("variant vs base", base)] if base in excess else []
+        else:
+            refs = ("equal_weight", REFERENCE)
+            pairs = [("vs reference", r) for r in refs if r in excess and r != name != REFERENCE]
+        for family, other in pairs:
+            t = get_sharpe_ratio_difference(excess[name], excess[other], method="ledoit_wolf")
+            diff = t["Sharpe Difference"] * YEAR**0.5
+            rows.append((family, name, other, diff, t["P-Value"]))
+    return pd.DataFrame(rows, columns=pd.Index(["family", "model", "against", "sharpe_diff", "p"]))
 
 
 def run(cfg: dict[str, Any], args: argparse.Namespace) -> None:
@@ -103,6 +132,8 @@ def run(cfg: dict[str, Any], args: argparse.Namespace) -> None:
     table.columns = ["window", "model", *(c.removeprefix("metrics.") for c in metric_cols)]
     if args.out:
         table.to_csv(args.out, index=False)
+    market = mkt.load(cfg)
+    rf = pd.Series(market.rf, market.dates)
     for window, block in table.groupby("window", sort=False):
         imp = block.set_index("model").filter(like="importance.").dropna(how="all")
         _print(
@@ -112,3 +143,8 @@ def run(cfg: dict[str, Any], args: argparse.Namespace) -> None:
             imp = imp.T.rename(index=lambda c: c.removeprefix("importance.")).rename_axis("input")
             imp = imp.loc[cast(pd.Series, imp.mean(axis=1)).sort_values(ascending=False).index]
             _print(f"feature importance (ΔRank IC), {window}", imp.reset_index(), {}, "{:.3f}")
+        tests = _tests(cfg, cast(pd.DataFrame, runs[runs["tags.window"] == window]), rf)
+        p = {"p": "{:.3f}"}
+        for family, group in tests.groupby("family", sort=False):
+            title = f"Sharpe difference {family} (Ledoit-Wolf HAC), {window}"
+            _print(title, group.drop(columns="family"), p, "{:+.2f}")

@@ -32,7 +32,7 @@
   - [x] gbrt (GKX GBRT)
   - [x] blb (Kolm & Ritter BLB)
   - variants
-  - [ ] define evaluation with a proper statistical test
+  - [x] define evaluation with a proper statistical test
   - [ ] models/rl/ env, model, ppo, policy adapter (warm-started folds, resumable training)
 - admin
   - [x] write a progress report: **deadline: November 22**
