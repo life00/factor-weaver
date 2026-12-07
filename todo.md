@@ -39,7 +39,7 @@
     - [x] mechanism + default inputs (the 12 characteristics: technical, fundamental, behavioral)
     - [x] feature-group variant: `rl_market`
     - [x] rebalance frequency: `mean_variance_Q`, `gbrt_Q`, `blb_Q`
-    - [x] no fees: `gbrt_0bps`, `blb_0bps`
+    - [x] no fees: `mean_variance_no_fees`, `gbrt_no_fees`, `blb_no_fees`
     - [x] behavioral ablation: `gbrt_no_behavioral`, `blb_no_behavioral`
   - [ ] define evaluation with a proper statistical test
 - admin

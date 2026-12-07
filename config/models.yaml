@@ -36,10 +36,13 @@ models:
     model: rl
     inputs: [technical, fundamental, behavioral, market]
   # no fees: is there a signal before costs?
-  gbrt_0bps:
+  mean_variance_no_fees:
+    model: mean_variance
+    fees_bps: 0
+  gbrt_no_fees:
     model: gbrt
     fees_bps: 0
-  blb_0bps:
+  blb_no_fees:
     model: blb
     fees_bps: 0
   # without behavioral inputs: do attention and sentiment add value?
