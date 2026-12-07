@@ -31,8 +31,9 @@
   - [x] model diagnostics in `eval`: Rank IC of the score and per-input feature importance (Rank IC drop with the input zeroed, model fixed) for `Scored` providers
   - [x] gbrt (GKX GBRT)
   - [x] blb (Kolm & Ritter BLB)
-  - variants
+  - [x] variants
   - [x] define evaluation with a proper statistical test
   - [ ] models/rl/ env, model, ppo, policy adapter (warm-started folds, resumable training)
 - admin
   - [x] write a progress report: **deadline: November 22**
+  - [ ] final progress report, deadline: **December 12**
