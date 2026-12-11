@@ -52,3 +52,22 @@ models:
   blb_no_behavioral:
     model: blb
     inputs: [technical, fundamental]
+  # one input group only: what each group carries on its own
+  gbrt_technical_only:
+    model: gbrt
+    inputs: [technical]
+  gbrt_fundamental_only:
+    model: gbrt
+    inputs: [fundamental]
+  gbrt_ret_only:
+    model: gbrt
+    inputs: [ret]
+  blb_technical_only:
+    model: blb
+    inputs: [technical]
+  blb_fundamental_only:
+    model: blb
+    inputs: [fundamental]
+  blb_ret_only:
+    model: blb
+    inputs: [ret]

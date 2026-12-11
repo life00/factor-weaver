@@ -113,9 +113,10 @@ flowchart LR
     - in a scratch sweep (2010–2012 development window, 2013–2025 test window) quarterly trading cut gbrt and blb turnover from 17–19 to about 5.5 per year (cost about 1.8% → 0.5% per year), with Sharpe changes inside the noise
   - `mean_variance_no_fees`, `gbrt_no_fees`, `blb_no_fees`: `fees_bps: 0`, the signal before costs
   - `gbrt_no_behavioral`, `blb_no_behavioral`: `technical` and `fundamental` only, the value of attention and sentiment (the research question)
+  - `gbrt_*_only`, `blb_*_only` (`technical`, `fundamental`, `ret`): one input group alone, what each carries on its own; `ret` alone is the one-day return rank, a short-term reversal or momentum bet, not a GKX or Kolm–Ritter predictor
   - `rl_market`: the default inputs plus `market`
   - selection: variants were kept for a reason that holds in both windows, never for the test-window Sharpe (13 years: standard error about 0.28)
-    - dropped as noise or worse in both windows: mean_variance lookback 252/756 days and caps 5%/20%, gbrt single feature groups and a top-quintile portfolio, blb view confidence 0.1 (turnover 17 → 16 per year; `tau` scales V and Ω alike, so it leaves the posterior mean unchanged)
+    - dropped as noise or worse in both windows: mean_variance lookback 252/756 days and caps 5%/20%, a gbrt top-quintile portfolio, blb view confidence 0.1 (turnover 17 → 16 per year; `tau` scales V and Ω alike, so it leaves the posterior mean unchanged)
 
 ## equal_weight — 1/N
 
