@@ -62,7 +62,7 @@ tests/                # pytest checks on synthetic data
 | `docs/models.md`       | Per-model docs: replication targets, methods, configs, engine equivalence |
 | `docs/data.md`         | Variables, sources (LSEG, Yahoo, MarketPsych)                             |
 | `docs/features.md`     | Feature selection, definitions, normalization                             |
-| `docs/literature.md`   | 49 annotated references organized by research point with inline citations |
+| `docs/literature.md`   | 52 annotated references organized by research point with inline citations |
 | `todo.md`              | Current pending items                                                     |
 
 ## Dependencies

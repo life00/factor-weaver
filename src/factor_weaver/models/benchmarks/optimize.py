@@ -1,6 +1,6 @@
-"""Shared portfolio construction of the optimizer benchmarks (mean_variance, blb): one return
-window, one covariance estimator and one optimizer, so these models differ only in their
-expected returns."""
+"""Portfolio construction of the optimizer benchmarks: the return window and Ledoit-Wolf
+covariance of mean_variance, and the long-only capped tangency it shares with blb (whose
+moments come from its own factor model)."""
 
 import numpy as np
 

@@ -24,7 +24,7 @@
   - a decision at the close of day $t$ trades at that close and earns from $t+1$
   - rebalance days are the first trading day of the period (benchmarks monthly, RL daily), so the monthly rebalance coincides with the quarterly reconstitution
 - transaction costs
-  - fixed fee per side on traded value, forced sales included: 10 bps (median implementation shortfall; Frazzini, Israel & Moskowitz, 2018)
+  - fixed fee per side on traded value, forced sales included: 10 bps (mean implementation shortfall per trade, 11.0 bps over all trades, 9.9 bps for large caps; Frazzini, Israel & Moskowitz, 2018)
   - sensitivity bounds: Lesmond et al. (1999), Bikker et al. (2004)
   - identical accounting for the RL model and all benchmarks via the shared engine (see `docs/models.md`)
 - stack (tentative)

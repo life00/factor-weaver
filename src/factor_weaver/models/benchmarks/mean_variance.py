@@ -1,4 +1,4 @@
-"""Mean-variance: Markowitz (1952) max-Sharpe tangency from historical moments."""
+"""Mean-variance: max-Sharpe point of the long-only Markowitz (1952) frontier from past moments."""
 
 from __future__ import annotations
 

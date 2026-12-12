@@ -41,12 +41,14 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
   - traditional models
     - Markowitz (1952): mean-variance foundation; baseline comparison
     - DeMiguel et al. (2009): 1/N often beats mean-variance out-of-sample due to estimation error (3,136 citations); establishes 1/N as the key benchmark
+    - Ledoit & Wolf (2004): shrinkage of the sample covariance toward the scaled identity, always well-conditioned; the mean-variance covariance (sklearn `LedoitWolf`)
   - extra models (factor-based, replicated as benchmarks)
     - Gu et al. (2020): ML return prediction from characteristics; trees dominate; replicated as the GBRT forecasting benchmark
     - Kolm & Ritter (2021): Black-Litterman-Bayes factor views and priors framework (derivation: Kolm & Ritter, 2017); replicated as the econometric benchmark
+    - Black & Litterman (1992): original BL model (equilibrium prior, views, posterior mean) against extreme mean-variance weights; root of the BLB replication
     - He & Litterman (2002): canonical BL intuition (equilibrium + views); background for the BLB replication
   - transaction costs (benchmark engine)
-    - Frazzini, Israel & Moskowitz (2018): live institutional trade data; median implementation shortfall ≈ 10 bps; sets the engine's default per-side fee
+    - Frazzini, Israel & Moskowitz (2018): live institutional trade data; mean implementation shortfall per trade 11.0 bps, 9.9 bps for large caps (medians 8.6 and 7.9); sets the engine's default per-side fee
     - Lesmond et al. (1999): classic 1.2% round-trip large-cap estimate; conservative sensitivity bound
     - Bikker et al. (2004): 20/30 bps pension-fund market impact; conservative sensitivity bound
   - ML-based models
@@ -91,11 +93,12 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
 - evaluation
   - benchmarks
     - S&P500
-    - DeMiguel et al. (2009): 1/N as the hardest baseline
+    - DeMiguel et al. (2009): 1/N as the natural baseline; none of 14 optimizing models consistently beats it
     - Espiga-Fernández et al. (2024): benchmarks DQN, DDPG, PPO, SAC across multiple market signals; provides comparison methodology
     - Gu et al. (2020): GBRT return forecasting replicated for the ML benchmark (forecasts into the shared tangency); its recursive scheme (expanding training, rolling validation, yearly refit, untouched test years) is the walk-forward evaluation for all models
     - Kolm & Ritter (2021): BLB replicated for the econometric benchmark
     - Jo et al. (2026): ML predictability inflated by microcaps; large-cap top-50 universe keeps the comparison conservative
+    - Avramov, Cheng & Metzker (2023): ML return-prediction alpha falls 48–94% without microcaps, non-rated or distressed stocks, and high turnover (87–168% per month) erodes it after costs; supports the large-cap universe as a conservative test
     - Drobetz et al. (2020): long-only ML portfolios remain profitable after transaction costs
   - significance
     - Ledoit & Wolf (2008): HAC and studentized block-bootstrap tests of the difference of two Sharpe ratios, robust to heavy tails and volatility clustering, unlike the Jobson–Korkie–Memmel test (i.i.d. normal returns); its HAC version is the Sharpe difference test in `report`
@@ -104,10 +107,12 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
 
 - Almahdi, S., & Yang, S. Y. (2017). An adaptive portfolio trading system: A risk-return portfolio optimization using recurrent reinforcement learning with expected maximum drawdown. _Expert Systems with Applications_, _87_, 267-279. <https://doi.org/10.1016/j.eswa.2017.06.023>
 - Noguer I Alonso, M., & Srivastava, S. (2020). Deep reinforcement learning for asset allocation in US equities. _SSRN_. <https://dx.doi.org/10.2139/ssrn.3711487>
+- Avramov, D., Cheng, S., & Metzker, L. (2023). Machine Learning versus Economic Restrictions: Evidence from Stock Return Predictability. _Management Science_, _69_(5), 2587-2619. <https://doi.org/10.1287/mnsc.2022.4449>
 - Betancourt, C., & Chen, W.-H. (2021). Deep reinforcement learning for portfolio management of markets with a dynamic number of assets. _Expert Systems with Applications_, _164_, 114002. <https://doi.org/10.1016/j.eswa.2020.114002>
 - Bikker, J. A., Spierdijk, L., & van der Sluis, P. J. (2004). Market Impact Costs of Institutional Equity Trades. _Journal of International Money and Finance_, _23_(1), 57-74. <https://consensus.app/papers/details/9ca69d18e262566fa7871ae196df3f2e/>
 - Bartram, S. M., Lohre, H., Pope, P. F., & Ranganathan, A. (2021). Navigating the factor zoo around the world: An institutional investor perspective. _Journal of Business Economics_, _91_(5), 655-703. <https://doi.org/10.1007/s11573-021-01035-y>
 - Benhenda, M. (2025). FinRL-DeepSeek: LLM-Infused Risk-Sensitive Reinforcement Learning for Trading Agents. _arXiv_. <https://arxiv.org/abs/2502.07393>
+- Black, F., & Litterman, R. (1992). Global Portfolio Optimization. _Financial Analysts Journal_, _48_(5), 28-43. <https://www.jstor.org/stable/4479577>
 - Charkhestani, A., & Esfahanipour, A. (2026). Behaviorally informed deep reinforcement learning for portfolio optimization with loss aversion and overconfidence. _Scientific Reports_, _16_(1), 6443. <https://doi.org/10.1038/s41598-026-35902-x>
 - Da, Z., Engelberg, J., & Gao, P. (2011). In Search of Attention. _The Journal of Finance_, _66_(5), 1461-1499. <https://doi.org/10.1111/j.1540-6261.2011.01679.x>
 - DeMiguel, V., Garlappi, L., & Uppal, R. (2009). Optimal Versus Naive Diversification: How Inefficient is the 1/N Portfolio Strategy? _Review of Financial Studies_, _22_(5), 1915-1953. <https://doi.org/10.1093/rfs/hhm075>
@@ -133,6 +138,7 @@ Deep reinforcement learning for portfolio management is well-studied, but no exi
 - Liu, X.-Y., Xia, Z., Rui, J., Gao, J., Yang, H., Zhu, M., Wang, C. D., Wang, Z., & Guo, J. (2022). FinRL-Meta: Market environments and benchmarks for data-driven financial reinforcement learning. _Advances in Neural Information Processing Systems_, _35_. <https://doi.org/10.48550/arXiv.2211.03107>
 - Lewellen, J. (2015). The Cross-section of Expected Stock Returns. _Critical Finance Review_, _4_(1), 1-44. <https://doi.org/10.1561/104.00000024>
 - Lesmond, D. A., Ogden, J. P., & Trzcinka, C. A. (1999). A New Estimate of Transaction Costs. _The Review of Financial Studies_, _12_(5), 1113-1147. <https://consensus.app/papers/details/d552cbda778c5425a2550156f5d85ab0/>
+- Ledoit, O., & Wolf, M. (2004). A well-conditioned estimator for large-dimensional covariance matrices. _Journal of Multivariate Analysis_, _88_(2), 365-411. <https://doi.org/10.1016/S0047-259X(03)00096-4>
 - Ledoit, O., & Wolf, M. (2008). Robust performance hypothesis testing with the Sharpe ratio. _Journal of Empirical Finance_, _15_(5), 850-859. <https://doi.org/10.1016/j.jempfin.2008.03.002>
 - Mantshimuli, L. (2025). Sentiment-Aware Portfolio Optimization: CVaR-Based Diversification With Deep Reinforcement Learning. _IEEE Access_. <https://doi.org/10.1109/access.2025.3624652>
 - Markowitz, H. (1952). Portfolio Selection. _The Journal of Finance_, _7_(1), 77-91. <https://doi.org/10.1111/j.1540-6261.1952.tb01525.x>

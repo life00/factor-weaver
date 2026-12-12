@@ -20,8 +20,8 @@
 flowchart LR
   subgraph providers["weight providers — Σw = 1, long-only"]
     ew["equal_weight<br/>1/N"]
-    opt["optimize<br/>covariance · tangency"]
-    mv["mean_variance"] --> opt
+    opt["optimize<br/>tangency"]
+    mv["mean_variance<br/>window · Ledoit-Wolf covariance"] --> opt
     gbrt["gbrt<br/>trained GBRT · top decile"]
     blb["blb<br/>skfolio BLB posterior"] --> opt
     rl["rl/policy (placeholder)<br/>trained PPO"]
@@ -57,7 +57,7 @@ flowchart LR
 - costs
   - fixed 10 bps per side on traded value (`eval.yaml: fees_bps`): forced sales and rebalance trades alike, cash legs are not charged
   - net return of a day: `(1 − fee·sold) · (1 + growth) · (1 − fee·traded) − 1`; turnover = `sold + traded`, cost = fee × turnover
-  - median implementation shortfall (Frazzini, Israel & Moskowitz, 2018); sensitivity bounds: Lesmond et al. (1999), Bikker et al. (2004)
+  - mean implementation shortfall per trade: 11.0 bps over all trades, 9.9 bps for large caps (median 8.6 and 7.9), [frazzini-2018-trading-costs] Table II; sensitivity bounds: Lesmond et al. (1999), Bikker et al. (2004)
   - no-trade band (`eval.yaml: no_trade_band`, 1 percentage point, half of an equal weight in a 50-stock portfolio): per name, a weight change within the band is not traded and the name keeps its drifted weight (unless above the model's `weight_cap`)
     - the traded names go to their targets and absorb the difference, so the portfolio stays fully invested: scaled down when above 1; when below 1, filled in proportion to each name's room under the model's `weight_cap` (1 without one), never into a name being sold out
     - kept names never trade, so the turnover is at most that of trading the full target; when the traded names lack the room, the full target is traded that day
@@ -120,11 +120,11 @@ flowchart LR
 
 ## equal_weight — 1/N
 
-- naive diversification baseline; the hardest simple benchmark
-- replicates DeMiguel et al. (2009)
+- naive diversification baseline; the natural benchmark for optimizing models: none of 14 consistently beats it out of sample
+- replicates [demiguel-2009-optimal-vs-naive-diversification] (1/N, rebalanced monthly)
 - 1/N on each current member at each rebalance; no inputs
 - config (`models.yaml`): none
-- deviations: top-50 quarterly universe; monthly rebalance; net-of-cost engine
+- deviations: individual stocks of the top-50 quarterly universe vs diversified portfolios and indices; net-of-cost engine with no-trade band vs gross Sharpe ratios (50 bps only in the paper's return-loss measure)
 
 ## index_buy_hold — S&P500
 
@@ -136,7 +136,7 @@ flowchart LR
 ## mean_variance
 
 - classical optimization baseline; inherits the estimation-error sensitivity that 1/N exploits
-- replicates Markowitz (1952) max-Sharpe tangency, long-only
+- long-only mean-variance of [markowitz-1952-portfolio-selection] (X_i ≥ 0, ΣX_i = 1); of its efficient set it holds the max-Sharpe (tangency) point at that day's risk-free rate, which is not in Markowitz (1952): the paper has no riskless asset and leaves the choice on the frontier to the investor
 - window: the last `lookback_days` (5y daily) of returns of today's members, including the days before they entered the universe
 - eligibility: a stock needs `min_history` (252) returns in the window, the year of history momentum and volatility already require; otherwise its weight is 0
   - at entry DD (2017-10) had 20 days of history, KHC (2015-10) 62, ABBV (2013-04) 75
@@ -149,12 +149,12 @@ flowchart LR
   - all 156 monthly problems of 2013–2025 solve
 - score: the window mean return of each eligible member; no inputs, so a Rank IC and no feature importance
 - config: `lookback_days`, `min_history`, `weight_cap`
-- deviations: top-50 quarterly universe; Ledoit-Wolf covariance; monthly rebalance; net-of-cost engine
+- deviations: top-50 quarterly universe; tangency point and `weight_cap`; Ledoit-Wolf covariance [ledoit-2004-well-conditioned-covariance] (sklearn `LedoitWolf`); monthly rebalance; net-of-cost engine
 
 ## blb — Black-Litterman-Bayes
 
 - econometric benchmark: factor views integrated into an APT model; Bayesian updating of the factor premia instead of raw estimates
-- replicates [kolm-2021-factor-investing-black-litterman-bayes]; derivation [kolm-2017-bayesian-black-litterman]; background [he-2002-intuition-black-litterman]
+- replicates [kolm-2021-factor-investing-black-litterman-bayes]; derivation [kolm-2017-bayesian-black-litterman]; background [black-1992-global-portfolio-optimization], [he-2002-intuition-black-litterman]
 - statistics by skfolio (`CharacteristicsFactorModel` with a `BlackLitterman` factor prior); `blb.py` picks the pieces, forms the views and feeds the shared tangency
 - method, at each rebalance day on the market up to it (nothing to fit per fold)
   - APT: r = Xf + ε, ε ~ N(0, D), r = excess returns
@@ -211,7 +211,7 @@ flowchart LR
   - equal weights (GKX Internet Appendix Table A.9, "perhaps more natural" since the loss weights every stock's error equally); no `weight_cap`
 - config: `depth`, `learning_rate`, `trees`, `huber_quantile`, `inputs`
 - deviations: composites vs GKX's 94 characteristics; no macro predictors (GKX: 8, interacted with every characteristic); top-50 large-cap vs all CRSP; 3 vs 12 validation years; sklearn vs GKX's Bühlmann & Hothorn (2007) implementation, and sklearn re-sets the Huber threshold each stage; long-only equal-weighted top decile vs GKX's value-weighted (Table 7; equal-weighted Table A.9) top-minus-bottom decile spread; costs net (GKX gross, GBRT spread turnover 143.5% per month, Table 8)
-- GKX predictability is strongest in microcaps (Jo et al., 2026); the top-50 large-cap universe makes this a conservative test
+- GKX predictability is strongest in microcaps (Jo et al., 2026; [avramov-2023-machine-learning-economic-restrictions]: NN3 value-weighted spread alpha 0.92% → 0.31% per month without microcaps); the top-50 large-cap universe makes this a conservative test
 
 ## rl (placeholder)
 

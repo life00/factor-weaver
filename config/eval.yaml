@@ -1,6 +1,6 @@
 # Shared engine and walk-forward evaluation (docs/models.md, docs/methodology.md)
 # Engine settings, the same for every model; a models.yaml entry may override `rebalance`.
-fees_bps: 10 # per side on traded value; median implementation shortfall (Frazzini-Israel-Moskowitz)
+fees_bps: 10 # per side on traded value; mean implementation shortfall 9.9-11.0 bps [frazzini-2018-trading-costs] Table II
 no_trade_band: 0.01 # per name: a weight change at or below this is not traded (backtest.rebalance)
 rebalance: M # first trading day of each D | W | M | Q period
 window: # out-of-sample test window: the walk-forward test years stitched together
